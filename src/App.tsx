@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dialog, Summary, Toasts, Toolbar, TopBar, type Toast } from './components/Chrome';
 import { JobPanel, type PanelState } from './components/JobPanel';
+import { Dashboard } from './components/Dashboard';
 import { JobTable } from './components/JobTable';
 import { Landing } from './components/Landing';
 import { AccountDialog, AuthScreen, ConnectSheet, type AuthMode } from './components/Setup';
@@ -62,6 +63,7 @@ export default function App() {
     const saved = localStorage.getItem('jl.list') as ListKind | null;
     return saved && LISTS.some((l) => l.kind === saved) ? saved : 'applied';
   });
+  const [dashboard, setDashboard] = useState(() => localStorage.getItem('jl.list') === 'dashboard');
   const [filters, setFilters] = useState(() => byList<Filters>(() => emptyFilters));
   const [sorts, setSorts] = useState(() => byList(defaultSort));
 
@@ -284,8 +286,27 @@ export default function App() {
   const setList = (l: ListKind) =>
     guard(() => {
       setListState(l);
+      setDashboard(false);
       localStorage.setItem('jl.list', l);
       setPanel(null);
+    });
+
+  const openDashboard = () =>
+    guard(() => {
+      setDashboard(true);
+      localStorage.setItem('jl.list', 'dashboard');
+      setPanel(null);
+    });
+
+  /** From the dashboard: open a list with a filter applied. */
+  const showList = (l: ListKind, filter: Partial<Filters>) =>
+    guard(() => {
+      setFilters((all) => ({ ...all, [l]: { ...emptyFilters, ...filter } }));
+      setListState(l);
+      setDashboard(false);
+      localStorage.setItem('jl.list', l);
+      setPanel(null);
+      window.scrollTo(0, 0);
     });
 
   const openJob = (j: Job) => guard(() => setPanel({ mode: 'view', key: j.key }));
@@ -655,6 +676,8 @@ export default function App() {
     <div className={['app', panel && 'has-panel', config.mode === 'demo' && 'is-demo'].filter(Boolean).join(' ')}>
       <TopBar
         list={list}
+        dashboard={dashboard}
+        onDashboard={openDashboard}
         counts={counts}
         onList={setList}
         lastSync={lastSync}
@@ -669,47 +692,53 @@ export default function App() {
         signUpBusy={false}
       />
       <div className="workspace">
-        <main className="content">
-          <Summary list={list} jobs={listJobs} filters={f} onFilter={setF} />
-          <Toolbar
-            jobs={listJobs}
-            statuses={listDef(list).statuses}
-            filters={f}
-            onFilter={setF}
-            shown={shown.length}
-            searchRef={searchRef}
-          />
-          {shown.length ? (
-            <JobTable
-              list={list}
-              jobs={shown}
-              sort={sort}
-              onSort={onSort}
-              selectedKey={panel && panel.mode !== 'new' ? panel.key : null}
-              onOpen={openJob}
-              onQuickStatus={quickStatus}
-              pendingKeys={pendingKeys}
+        {dashboard ? (
+          <main className="content">
+            <Dashboard jobs={jobs} today={todayISO()} onShow={showList} />
+          </main>
+        ) : (
+          <main className="content">
+            <Summary list={list} jobs={listJobs} filters={f} onFilter={setF} />
+            <Toolbar
+              jobs={listJobs}
+              statuses={listDef(list).statuses}
+              filters={f}
+              onFilter={setF}
+              shown={shown.length}
+              searchRef={searchRef}
             />
-          ) : (
-            <div className="empty">
-              {listJobs.length ? (
-                <>
-                  <p>Nothing matches these filters.</p>
-                  <button type="button" className="link-btn" onClick={() => setF({ query: '', status: null, nextAction: null })}>
-                    Clear filters
-                  </button>
-                </>
-              ) : (
-                <>
-                  <p>Nothing here yet.</p>
-                  <button type="button" className="btn btn-primary" onClick={openNew}>
-                    Add the first one
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-        </main>
+            {shown.length ? (
+              <JobTable
+                list={list}
+                jobs={shown}
+                sort={sort}
+                onSort={onSort}
+                selectedKey={panel && panel.mode !== 'new' ? panel.key : null}
+                onOpen={openJob}
+                onQuickStatus={quickStatus}
+                pendingKeys={pendingKeys}
+              />
+            ) : (
+              <div className="empty">
+                {listJobs.length ? (
+                  <>
+                    <p>Nothing matches these filters.</p>
+                    <button type="button" className="link-btn" onClick={() => setF({ query: '', status: null, nextAction: null })}>
+                      Clear filters
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p>Nothing here yet.</p>
+                    <button type="button" className="btn btn-primary" onClick={openNew}>
+                      Add the first one
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </main>
+        )}
         {panel && (
           <JobPanel
             state={panel}
@@ -724,6 +753,7 @@ export default function App() {
             onMarkApplied={() => panelJob && askMarkApplied(panelJob)}
             onOpenKey={(key) => {
               setListState('applied');
+              setDashboard(false);
               setPanel({ mode: 'view', key });
             }}
             onDirtyChange={setDirty}

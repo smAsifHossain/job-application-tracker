@@ -1,0 +1,600 @@
+/* Dashboard: the same paper, ink and hairlines as the lists. One green ramp for "how many". */
+
+.dash {
+  --cell: 12px;
+  --gap: 3px;
+  --lv-0: #e8e4da;
+  --lv-1: #c4dacd;
+  --lv-2: #8bb8a1;
+  --lv-3: #4b8a71;
+  --lv-4: #1f5c4a;
+  --grid: #e7e3da;
+  padding: 22px 0 0;
+  display: grid;
+  gap: 28px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- totals ---------- */
+
+.dash-hero {
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--rule);
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+}
+.hero {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 20px 28px 20px 0;
+  border-right: 1px solid var(--rule);
+}
+.hero-value {
+  font-size: 64px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+.hero-label {
+  color: var(--ink-2);
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+@media (max-width: 1180px) {
+  .tiles {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 14px 18px;
+  border: 0;
+  border-left: 1px solid var(--rule-soft);
+  border-bottom: 1px solid var(--rule-soft);
+  margin-bottom: -1px;
+  background: none;
+  text-align: left;
+  color: inherit;
+  min-width: 0;
+}
+.tile-btn {
+  cursor: pointer;
+}
+.tile-btn:hover {
+  background: var(--hover);
+}
+.tile-label {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.tile-value {
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+.tile-due {
+  color: var(--due);
+}
+.tile-reply {
+  color: var(--reply);
+}
+.tile-ok {
+  color: var(--ok);
+}
+.tile-note {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.delta-up {
+  color: var(--ok);
+}
+.delta-down {
+  color: var(--ink-2);
+}
+
+/* ---------- cards ---------- */
+
+.dash-card {
+  min-width: 0;
+  border-top: 1px solid var(--ink);
+  padding-top: 14px;
+}
+.dash-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.dash-card-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.dash-card-sub {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.dash-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dash-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px 40px;
+}
+
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: 2px;
+  background: var(--paper-raised);
+}
+.seg-btn {
+  border: 0;
+  background: none;
+  height: 24px;
+  padding: 0 12px;
+  border-radius: 3px;
+  font-size: 13px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.seg-btn.is-active {
+  background: var(--ink);
+  color: var(--paper);
+}
+.dash-select {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+  font-size: 13px;
+}
+.month-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.month-nav .btn {
+  width: 28px;
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+}
+.month-nav-label {
+  min-width: 76px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* ---------- year grid (GitHub-style) ---------- */
+
+.year-scroll {
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+.year {
+  display: grid;
+  grid-auto-flow: row;
+  gap: var(--gap);
+}
+.year-month {
+  font-size: 11px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: visible;
+  width: 0;
+}
+.year-wd {
+  font-size: 10px;
+  align-self: center;
+  color: var(--ink-3);
+}
+.cell {
+  width: var(--cell);
+  height: var(--cell);
+  border-radius: 2px;
+  background: var(--lv-0);
+}
+.year .cell {
+  width: auto;
+  height: auto;
+  aspect-ratio: 1;
+}
+.cell-pad {
+  background: none;
+}
+.year .cell:not(.cell-pad):hover {
+  outline: 1px solid var(--ink);
+  outline-offset: 1px;
+}
+.lv-0 {
+  background: var(--lv-0);
+}
+.lv-1 {
+  background: var(--lv-1);
+}
+.lv-2 {
+  background: var(--lv-2);
+}
+.lv-3 {
+  background: var(--lv-3);
+}
+.lv-4 {
+  background: var(--lv-4);
+}
+
+.activity-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-soft);
+}
+.streaks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 0;
+}
+.streaks dt {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.streaks dd {
+  margin: 0;
+  font-weight: 500;
+}
+.heat-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.heat-legend .cell {
+  width: 11px;
+  height: 11px;
+}
+.heat-legend .cell:first-child {
+  margin-left: 4px;
+}
+.heat-legend .cell:last-of-type {
+  margin-right: 4px;
+}
+
+/* ---------- month calendar ---------- */
+
+.cal {
+  width: 100%;
+  max-width: 640px;
+  border-collapse: separate;
+  border-spacing: 4px;
+  table-layout: fixed;
+  margin: -4px;
+}
+.cal th {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-3);
+  text-align: left;
+  padding: 0 2px 2px;
+}
+.cal-pad,
+.cal-day {
+  padding: 0;
+}
+.cal-cell {
+  position: relative;
+  height: 52px;
+  border-radius: 3px;
+  padding: 5px 7px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: default;
+}
+.cal-cell:hover {
+  outline: 1px solid var(--ink);
+  outline-offset: 1px;
+}
+.cal-date {
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.cal-count {
+  align-self: flex-end;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.cal-cell.lv-3 .cal-date,
+.cal-cell.lv-4 .cal-date,
+.cal-cell.lv-3 .cal-count,
+.cal-cell.lv-4 .cal-count {
+  color: #fff;
+}
+.is-today .cal-cell {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+
+/* ---------- applications per month (columns) ---------- */
+
+.cols {
+  --plot-h: 180px;
+  padding-left: 28px;
+}
+.cols-plot {
+  position: relative;
+  height: var(--plot-h);
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: end;
+  border-bottom: 1px solid #c9c3b6;
+}
+.cols-grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--grid);
+  pointer-events: none;
+}
+.cols-tick {
+  position: absolute;
+  right: calc(100% + 8px);
+  top: -8px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.col-slot {
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  outline-offset: -2px;
+}
+.col-slot:hover {
+  background: rgba(28, 27, 24, 0.035);
+}
+.col {
+  position: relative;
+  width: min(24px, 62%);
+  background: var(--lv-4);
+  border-radius: 4px 4px 0 0;
+}
+.col-slot:hover .col {
+  background: #2c7360;
+}
+.col-value {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.cols-axis {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin-top: 6px;
+}
+.cols-label {
+  text-align: center;
+  font-size: 11px;
+  color: var(--ink-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.cols-year {
+  font-size: 10px;
+  color: var(--ink-3);
+}
+
+.dash-table {
+  width: 100%;
+  max-width: 360px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.dash-table th,
+.dash-table td {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--rule-soft);
+  text-align: left;
+}
+.dash-table th {
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.dash-table .num {
+  text-align: right;
+}
+
+/* ---------- name · bar · number rows ---------- */
+
+.meters {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.meter {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(120px, 190px) minmax(0, 1fr) 36px 40px;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  border: 0;
+  border-bottom: 1px solid var(--rule-soft);
+  background: none;
+  text-align: left;
+  color: inherit;
+  font-size: 13px;
+}
+.meter-btn {
+  cursor: pointer;
+}
+.meter-btn:hover {
+  background: var(--hover);
+}
+.meter.is-zero {
+  color: var(--ink-3);
+}
+.meter-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.meter-track {
+  height: 10px;
+  display: flex;
+}
+.meter-bar {
+  height: 100%;
+  background: var(--lv-3);
+  border-radius: 0 3px 3px 0;
+}
+.meter-value {
+  text-align: right;
+  font-weight: 500;
+}
+.meter-share {
+  text-align: right;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.todo-split {
+  list-style: none;
+  display: flex;
+  gap: 8px 24px;
+  flex-wrap: wrap;
+  margin: 12px 0 0;
+  padding: 0;
+  font-size: 13px;
+}
+
+/* ---------- tooltip ---------- */
+
+.dash-tip {
+  position: fixed;
+  z-index: 60;
+  transform: translate(-50%, calc(-100% - 8px));
+  display: flex;
+  flex-direction: column;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 6px 18px -8px rgba(28, 27, 24, 0.5);
+}
+.dash-tip strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.dash-tip span {
+  color: #cfcabe;
+}
+
+/* ---------- narrow screens ---------- */
+
+@media (max-width: 900px) {
+  .dash-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .dash-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hero {
+    border-right: 0;
+    border-bottom: 1px solid var(--rule);
+    padding: 16px 0;
+  }
+  .hero-value {
+    font-size: 52px;
+  }
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tile:nth-child(odd) {
+    border-left: 0;
+    padding-left: 0;
+  }
+  /* The name gets its own line; the bar, count and share sit under it. */
+  .meter {
+    grid-template-columns: minmax(0, 1fr) 30px 38px;
+    grid-template-areas: 'name name name' 'bar value share';
+    gap: 4px 10px;
+    padding: 7px 0;
+  }
+  .meter-name {
+    grid-area: name;
+  }
+  .meter-track {
+    grid-area: bar;
+  }
+  .meter-value {
+    grid-area: value;
+  }
+  .meter-share {
+    grid-area: share;
+  }
+  /* Every other month label, so they don't run together. */
+  .cols-label:nth-child(odd):not(:last-child) {
+    visibility: hidden;
+  }
+  .cols {
+    padding-left: 22px;
+  }
+  .cal-cell {
+    height: 42px;
+    padding: 4px 5px;
+  }
+  .cal-count {
+    font-size: 13px;
+  }
+  .cal {
+    border-spacing: 3px;
+  }
+}

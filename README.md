@@ -12,6 +12,7 @@ A job application tracker that uses your own Google Sheet as its database. Sign 
   - **To apply · Academia** (`Explore-academia` tab)
 - **"Mark as applied"** copies a job from a To apply list into Applied, with today's date and a new Job ID.
 - **Follow-up due** and **Next action** stay as formulas in the sheet. The app reads them and never overwrites them.
+- **Dashboard** with every count (applied, followed up, follow-ups due, awaiting reply, response rate, interviewing, offers, rejected, to apply), applications per month, how far applications got, and a GitHub-style activity grid of the days you applied, by year or by month. Click a number to see those applications.
 
 ## Accounts
 

@@ -11,6 +11,8 @@ import type { Profile } from '../lib/api';
 
 export function TopBar(props: {
   list: ListKind;
+  dashboard: boolean;
+  onDashboard: () => void;
   counts: Record<ListKind, number>;
   onList: (l: ListKind) => void;
   lastSync: number | null;
@@ -83,12 +85,21 @@ export function TopBar(props: {
         </div>
       </div>
       <nav className="tabs" aria-label="Lists">
+        <button
+          type="button"
+          className={props.dashboard ? 'tab is-active' : 'tab'}
+          aria-current={props.dashboard ? 'page' : undefined}
+          onClick={props.onDashboard}
+        >
+          <span className="tab-label">Dashboard</span>
+          <span className="tab-label-short">Stats</span>
+        </button>
         {LISTS.map((l) => (
           <button
             key={l.kind}
             type="button"
-            className={l.kind === props.list ? 'tab is-active' : 'tab'}
-            aria-current={l.kind === props.list ? 'page' : undefined}
+            className={!props.dashboard && l.kind === props.list ? 'tab is-active' : 'tab'}
+            aria-current={!props.dashboard && l.kind === props.list ? 'page' : undefined}
             onClick={() => props.onList(l.kind)}
           >
             <span className="tab-label">{l.label}</span>
