@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { daysBetween, formatShort, todayISO } from '../lib/dates';
-import type { Profile } from '../lib/google';
+import type { Profile } from '../lib/api';
 
 export type Tone = 'ok' | 'wait' | 'reply' | 'bad' | 'muted' | 'todo';
 

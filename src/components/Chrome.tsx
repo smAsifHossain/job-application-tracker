@@ -5,7 +5,7 @@ import type { Job, ListKind } from '../lib/types';
 import { countBy, type Filters } from '../lib/view';
 import { ArrowLeftIcon, CloseIcon, PlusIcon, RefreshIcon, SearchIcon, SettingsIcon } from './icons';
 import { Avatar } from './ui';
-import type { Profile } from '../lib/google';
+import type { Profile } from '../lib/api';
 
 // ---------- Top bar ----------
 

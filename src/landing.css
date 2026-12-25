@@ -123,12 +123,9 @@
   align-items: center;
   gap: 12px;
 }
-.lp-google {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
+.lp-cta {
   height: 48px;
-  padding: 0 22px 0 6px;
+  padding: 0 24px;
   border: 1px solid var(--accent);
   border-radius: var(--radius);
   background: var(--accent);
@@ -138,32 +135,14 @@
   cursor: pointer;
   transition: background 0.15s;
 }
-.lp-google:hover:not(:disabled) {
+.lp-cta:hover {
   background: #184b3c;
-}
-.lp-google:disabled {
-  cursor: progress;
-  opacity: 0.8;
-}
-.lp-open {
-  padding: 0 24px;
-}
-.lp-google-mark {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 3px;
-  background: #fff;
 }
 .lp-btn-quiet {
   height: 48px;
   padding: 0 18px;
   font-size: 15px;
   background: transparent;
-}
-.lp-error {
-  margin: 14px 0 0;
 }
 .lp-fine {
   margin: 18px 0 0;

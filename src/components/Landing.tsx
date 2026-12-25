@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { formatShort, idDatePart, toISO } from '../lib/dates';
 import { computeDerived } from '../lib/derive';
 import '../landing.css';
-import type { Profile } from '../lib/google';
+import type { Profile } from '../lib/api';
 import { actionClass, Dot, toneOf } from './ui';
 
 const PRIVACY = './privacy.html';
@@ -40,24 +40,15 @@ function useSampleRows(): SampleRow[] {
   }, []);
 }
 
-function GoogleMark() {
+function PrimaryCta({ account, onSignUp, onOpen, label = 'Create a free account' }: {
+  account: Profile | null;
+  onSignUp: () => void;
+  onOpen: () => void;
+  label?: string;
+}) {
   return (
-    <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden>
-      <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62Z" />
-      <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18Z" />
-      <path fill="#FBBC05" d="M3.97 10.72a5.4 5.4 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1l3.01-2.33Z" />
-      <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58Z" />
-    </svg>
-  );
-}
-
-function SignUpButton({ busy, onClick, label = 'Sign up with Google' }: { busy: boolean; onClick: () => void; label?: string }) {
-  return (
-    <button type="button" className="lp-google" onClick={onClick} disabled={busy}>
-      <span className="lp-google-mark">
-        <GoogleMark />
-      </span>
-      {busy ? 'Opening Google…' : label}
+    <button type="button" className="lp-cta" onClick={account ? onOpen : onSignUp}>
+      {account ? 'Open my tracker' : label}
     </button>
   );
 }
@@ -172,14 +163,13 @@ const FEATURES: { title: string; text: string }[] = [
   },
 ];
 
-export function Landing({ account, onSignIn, onOpen, onDemo, error, busy }: {
-  /** Set when someone is already signed in: the page offers to open their tracker. */
+export function Landing({ account, onSignUp, onLogIn, onOpen, onDemo }: {
+  /** Set when someone is already logged in: the page offers to open their tracker. */
   account: Profile | null;
-  onSignIn: () => void;
+  onSignUp: () => void;
+  onLogIn: () => void;
   onOpen: () => void;
   onDemo: () => void;
-  error: string | null;
-  busy: boolean;
 }) {
   return (
     <div className="lp">
@@ -203,9 +193,14 @@ export function Landing({ account, onSignIn, onOpen, onDemo, error, busy }: {
                 Open my tracker
               </button>
             ) : (
-              <button type="button" className="btn btn-primary" onClick={onSignIn} disabled={busy}>
-                Sign in
-              </button>
+              <>
+                <button type="button" className="link-btn lp-demo-link" onClick={onLogIn}>
+                  Log in
+                </button>
+                <button type="button" className="btn btn-primary" onClick={onSignUp}>
+                  Sign up free
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -223,22 +218,15 @@ export function Landing({ account, onSignIn, onOpen, onDemo, error, busy }: {
               Change the sheet on your laptop and the app catches up within 30 seconds.
             </p>
             <div className="lp-actions">
-              {account ? (
-                <button type="button" className="lp-google lp-open" onClick={onOpen}>
-                  Open my tracker
-                </button>
-              ) : (
-                <SignUpButton busy={busy} onClick={onSignIn} />
-              )}
+              <PrimaryCta account={account} onSignUp={onSignUp} onOpen={onOpen} />
               <button type="button" className="btn lp-btn-quiet" onClick={onDemo}>
                 Try it with sample data
               </button>
             </div>
-            {error && <p className="field-error lp-error">{error}</p>}
             <p className="lp-fine">
               {account
                 ? `Signed in as ${account.email}.`
-                : 'Free and open source. Your data goes straight from your browser to Google.'}
+                : 'Free, with no ads and no card needed. Sign up with your email.'}
             </p>
           </div>
           <Preview />
@@ -262,9 +250,9 @@ export function Landing({ account, onSignIn, onOpen, onDemo, error, busy }: {
               <p>Applied, plus to-apply lists for industry and academia</p>
             </div>
             <div>
-              <span className="lp-fact-num mono">0</span>
-              <span className="lp-fact-unit">servers</span>
-              <p>between you and your data</p>
+              <span className="lp-fact-num mono">1</span>
+              <span className="lp-fact-unit">sheet</span>
+              <p>that you own, holding all of it</p>
             </div>
           </div>
         </section>
@@ -277,21 +265,21 @@ export function Landing({ account, onSignIn, onOpen, onDemo, error, busy }: {
           <ol className="lp-steps">
             <li>
               <span className="lp-step-num mono">01</span>
-              <h3>Sign in with Google</h3>
-              <p>Your first sign-in creates your account. There’s no new password to remember.</p>
+              <h3>Create an account</h3>
+              <p>Sign up with your email address and a password. No card, no trial.</p>
             </li>
             <li>
               <span className="lp-step-num mono">02</span>
-              <h3>Make or choose a sheet</h3>
+              <h3>Connect your sheet</h3>
               <p>
-                Start a fresh tracker, or pick the spreadsheet you already keep. Job Ledger adds the Applications, Explore and
-                Explore-academia tabs if they’re missing.
+                Start a blank Google Sheet or use the one you already keep, and share it with Job Ledger. It adds the Applications,
+                Explore and Explore-academia tabs if they’re missing.
               </p>
             </li>
             <li>
               <span className="lp-step-num mono">03</span>
               <h3>Track from anywhere</h3>
-              <p>The same tracker opens on every device you sign in on. Your sheet is remembered in your own Drive.</p>
+              <p>Log in on your phone or your laptop and the same tracker opens.</p>
             </li>
           </ol>
         </section>
@@ -315,10 +303,10 @@ export function Landing({ account, onSignIn, onOpen, onDemo, error, busy }: {
           <div className="lp-wrap lp-privacy-row">
             <div>
               <p className="lp-kicker mono">Privacy</p>
-              <h2>Your applications stay in your Drive.</h2>
+              <h2>Your applications stay in your sheet.</h2>
               <p>
-                Job Ledger has no server and no database. The page runs in your browser and talks to Google directly, so nobody
-                else, including the person who made it, can read your tracker.
+                Job Ledger doesn’t keep a copy of your applications. They live in your Google Sheet, in your Drive. Its server stores
+                only your name, your email, your password in hashed form, and which sheet is yours.
               </p>
               <p className="lp-privacy-links">
                 <a href={PRIVACY}>Read the privacy policy</a>
@@ -328,13 +316,12 @@ export function Landing({ account, onSignIn, onOpen, onDemo, error, busy }: {
               </p>
             </div>
             <div className="lp-perms">
-              <p className="lp-perms-title">When you sign in, Google asks you to let Job Ledger:</p>
+              <p className="lp-perms-title">What Job Ledger can reach:</p>
               <ul>
-                <li>see your name, email address and profile picture</li>
-                <li>open only the spreadsheets you create or choose with it</li>
-                <li>keep one small hidden settings file that remembers which sheet is yours</li>
+                <li>the one sheet you share with it, to show and save your applications</li>
+                <li>nothing else in your Google Drive or Google account</li>
               </ul>
-              <p className="lp-perms-note">It can’t see any other file in your Drive. You can remove its access at any time.</p>
+              <p className="lp-perms-note">Stop sharing the sheet with Job Ledger at any time and it loses access straight away.</p>
             </div>
           </div>
         </section>
@@ -342,13 +329,7 @@ export function Landing({ account, onSignIn, onOpen, onDemo, error, busy }: {
         <section className="lp-final lp-wrap">
           <h2>Your next application goes here.</h2>
           <div className="lp-actions lp-actions-center">
-            {account ? (
-              <button type="button" className="lp-google lp-open" onClick={onOpen}>
-                Open my tracker
-              </button>
-            ) : (
-              <SignUpButton busy={busy} onClick={onSignIn} label="Sign up free with Google" />
-            )}
+            <PrimaryCta account={account} onSignUp={onSignUp} onOpen={onOpen} label="Create your free account" />
             <button type="button" className="link-btn" onClick={onDemo}>
               Or look around with sample data
             </button>

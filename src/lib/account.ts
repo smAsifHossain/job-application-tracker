@@ -1,62 +1,23 @@
 /**
- * Accounts: each person signs in with Google, and their tracker is a spreadsheet in their own Drive.
- * Which sheet belongs to them is remembered in a private settings file (Drive "appDataFolder"),
- * so signing in on a new device opens the same tracker.
+ * Your tracker sheet: connecting it to your account, and giving it the tabs Job Ledger needs.
+ * The server function remembers which sheet is yours, so every device opens the same one.
  */
-import { GOOGLE, type SheetRef } from './config';
-import { currentToken, googleFetch, loadScript } from './google';
+import { callServer, sheetsApi } from './api';
+import type { SheetRef } from './config';
 import { APPLIED_STATUSES, HEADERS, LISTS, TODO_STATUSES } from './schema';
 import type { FieldKey, ListKind } from './types';
 
-const SETTINGS_FILE = 'job-ledger.json';
-const DRIVE = 'https://www.googleapis.com/drive/v3/files';
-const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 const TEMPLATE_ROWS = 500;
-export const NEW_SHEET_TITLE = 'Job Ledger – Job applications';
 
-// ---------- settings file in the user's Drive ----------
-
-async function findSettingsFile(): Promise<string | null> {
-  const q = encodeURIComponent(`name='${SETTINGS_FILE}'`);
-  const r = await googleFetch<{ files: { id: string }[] }>(
-    `${DRIVE}?spaces=appDataFolder&q=${q}&fields=files(id)&pageSize=1`,
-  );
-  return r.files[0]?.id ?? null;
-}
+// ---------- which sheet is yours ----------
 
 export async function loadUserSheet(): Promise<SheetRef | null> {
-  const id = await findSettingsFile();
-  if (!id) return null;
-  const text = await googleFetch<string>(`${DRIVE}/${id}?alt=media`, { raw: true });
-  try {
-    const sheet = (JSON.parse(text) as { sheet?: SheetRef }).sheet;
-    return sheet?.id ? sheet : null;
-  } catch {
-    return null;
-  }
+  return (await callServer<{ sheet: SheetRef | null }>({ action: 'get' })).sheet;
 }
 
-export async function saveUserSheet(sheet: SheetRef): Promise<void> {
-  const content = JSON.stringify({ version: 1, sheet });
-  const id = await findSettingsFile();
-  if (id) {
-    await googleFetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, {
-      method: 'PATCH',
-      body: content,
-      headers: { 'Content-Type': 'application/json' },
-    });
-    return;
-  }
-  const boundary = 'jobledger' + Math.random().toString(36).slice(2);
-  const body =
-    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
-    JSON.stringify({ name: SETTINGS_FILE, parents: ['appDataFolder'] }) +
-    `\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${content}\r\n--${boundary}--`;
-  await googleFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
-    method: 'POST',
-    body,
-    headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
-  });
+/** Links a sheet to your account. It must already be shared with the robot as an Editor. */
+export async function connectSheet(sheetId: string): Promise<SheetRef> {
+  return (await callServer<{ sheet: SheetRef }>({ action: 'connect', sheetId })).sheet;
 }
 
 // ---------- sheet template ----------
@@ -179,76 +140,22 @@ const newTab = (title: string) => ({
   properties: { title, gridProperties: { rowCount: TEMPLATE_ROWS, columnCount: 12, frozenRowCount: 1 } },
 });
 
-/** Creates a fresh tracker spreadsheet in the user's Drive. */
-export async function createTrackerSheet(): Promise<SheetRef> {
-  const created = await googleFetch<{ spreadsheetId: string; sheets: { properties: { sheetId: number; title: string } }[] }>(
-    SHEETS,
-    {
-      method: 'POST',
-      body: { properties: { title: NEW_SHEET_TITLE }, sheets: LISTS.map((l) => newTab(l.tab)) },
-    },
-  );
-  const requests = LISTS.flatMap((l) => {
-    const s = created.sheets.find((x) => x.properties.title === l.tab)!;
-    return templateRequests(l.kind, s.properties.sheetId);
-  });
-  await googleFetch(`${SHEETS}/${created.spreadsheetId}:batchUpdate`, { method: 'POST', body: { requests } });
-  return { id: created.spreadsheetId, title: NEW_SHEET_TITLE };
-}
-
-/** Adds any of the three tabs a chosen sheet is missing. Existing tabs are left untouched. */
+/** Adds any of the three tabs the sheet is missing. Existing tabs are left untouched. */
 export async function ensureTrackerTabs(spreadsheetId: string): Promise<{ title: string; added: string[] }> {
-  const meta = await googleFetch<{ properties: { title: string }; sheets: { properties: { title: string } }[] }>(
-    `${SHEETS}/${spreadsheetId}?fields=${encodeURIComponent('properties.title,sheets.properties.title')}`,
+  const meta = await sheetsApi<{ properties: { title: string }; sheets: { properties: { title: string } }[] }>(
+    `${spreadsheetId}?fields=${encodeURIComponent('properties.title,sheets.properties.title')}`,
   );
   const have = new Set(meta.sheets.map((s) => s.properties.title));
   const missing = LISTS.filter((l) => !have.has(l.tab));
   if (missing.length) {
-    const r = await googleFetch<{ replies: { addSheet: { properties: { sheetId: number; title: string } } }[] }>(
-      `${SHEETS}/${spreadsheetId}:batchUpdate`,
+    const r = await sheetsApi<{ replies: { addSheet: { properties: { sheetId: number; title: string } } }[] }>(
+      `${spreadsheetId}:batchUpdate`,
       { method: 'POST', body: { requests: missing.map((l) => ({ addSheet: newTab(l.tab) })) } },
     );
     const requests = missing.flatMap((l, i) => templateRequests(l.kind, r.replies[i].addSheet.properties.sheetId));
-    await googleFetch(`${SHEETS}/${spreadsheetId}:batchUpdate`, { method: 'POST', body: { requests } });
+    await sheetsApi(`${spreadsheetId}:batchUpdate`, { method: 'POST', body: { requests } });
   }
   return { title: meta.properties.title, added: missing.map((l) => l.tab) };
-}
-
-// ---------- Google Picker: choose an existing sheet ----------
-
-declare global {
-  interface Window {
-    gapi?: { load(name: string, opts: { callback: () => void; onerror?: () => void }): void };
-  }
-}
-
-/** Opens Google's file picker. Picking a sheet gives this app access to that one file only. */
-export async function pickSpreadsheet(): Promise<SheetRef | null> {
-  await loadScript('https://apis.google.com/js/api.js');
-  await new Promise<void>((resolve, reject) =>
-    window.gapi!.load('picker', { callback: resolve, onerror: () => reject(new Error('Could not load the Google file picker.')) }),
-  );
-  const picker = window.google!.picker;
-  return new Promise((resolve) => {
-    const view = new picker.DocsView(picker.ViewId.SPREADSHEETS).setMode(picker.DocsViewMode.LIST).setIncludeFolders(false);
-    new picker.PickerBuilder()
-      .addView(view)
-      .setOAuthToken(currentToken())
-      .setDeveloperKey(GOOGLE.apiKey)
-      .setAppId(GOOGLE.appId)
-      .setTitle('Choose your job tracker sheet')
-      .setCallback((data: Record<string, any>) => {
-        const action = data[picker.Response.ACTION];
-        if (action === picker.Action.PICKED) {
-          const doc = data[picker.Response.DOCUMENTS][0];
-          resolve({ id: doc[picker.Document.ID], title: doc[picker.Document.NAME] });
-        } else if (action === picker.Action.CANCEL) {
-          resolve(null);
-        }
-      })
-      .build()
-      .setVisible(true);
-  });
 }
 
 export const sheetUrl = (id: string) => `https://docs.google.com/spreadsheets/d/${id}/edit`;

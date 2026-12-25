@@ -1142,6 +1142,154 @@ td.c-due {
 .setup-card > .btn-wide {
   margin-top: 8px;
 }
+.setup-card-wide {
+  width: min(560px, 100%);
+}
+.auth-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 4px 0 22px;
+  border-bottom: 1px solid var(--ink);
+}
+.auth-switch button {
+  padding: 9px 0;
+  border: 0;
+  background: none;
+  font-weight: 500;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.auth-switch button.is-active {
+  color: var(--ink);
+  box-shadow: inset 0 -2px 0 var(--ink);
+}
+.auth-form .field input {
+  min-height: 42px;
+  font-size: 15px;
+}
+.field-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.field-label-row .link-btn {
+  font-size: 12px;
+  font-weight: 400;
+}
+.password {
+  position: relative;
+  display: block;
+}
+.password input {
+  padding-right: 60px;
+}
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.auth-form .btn-wide {
+  height: 44px;
+  margin-top: 4px;
+  font-size: 15px;
+}
+.auth-notice {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  line-height: 1.5;
+}
+.auth-fine {
+  margin: 18px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.connect-steps {
+  display: grid;
+  gap: 22px;
+  margin: 4px 0 24px;
+  padding: 20px 0 0;
+  border-top: 1px solid var(--ink);
+  list-style: none;
+}
+.connect-steps li {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 10px;
+}
+.connect-num {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12px;
+}
+.connect-steps h3 {
+  margin: 1px 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.connect-steps p {
+  margin: 0;
+  color: var(--ink-2);
+  line-height: 1.55;
+}
+.connect-steps a svg {
+  width: 12px;
+  height: 12px;
+  vertical-align: -1px;
+}
+.robot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: #fff;
+}
+.robot-email {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  user-select: all;
+}
+.connect-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.connect-form input {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: #fff;
+}
+.connect-form input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.connect-form .btn {
+  height: 38px;
+}
 .back-link {
   display: inline-flex;
   align-items: center;

@@ -77,58 +77,46 @@
       <p class="date">Last updated December 24, 2026</p>
 
       <p>
-        Job Ledger is a free, open-source web app for tracking job applications. It runs entirely in your browser. Your
-        applications are stored in a Google Sheet in your own Google Drive. Job Ledger has no server and no database, and its
-        developer never receives or sees your data.
+        Job Ledger is a free, open-source web app for tracking job applications. Your applications are stored in a Google Sheet
+        that you own, in your own Google Drive. Job Ledger does not keep a copy of them.
       </p>
 
-      <h2>What Job Ledger can access</h2>
-      <p>When you sign in with Google, you are asked to allow:</p>
+      <h2>What Job Ledger stores</h2>
       <ul>
-        <li>
-          <strong>Your name, email address and profile picture</strong>, to show which account is signed in.
-        </li>
-        <li>
-          <strong>Only the Google Drive files you use with Job Ledger</strong> (<code>drive.file</code>): the tracker sheet the app
-          creates for you, or a sheet you pick yourself. The app cannot see any other file in your Drive.
-        </li>
-        <li>
-          <strong>Its own settings file in your Drive</strong> (<code>drive.appdata</code>): a small hidden file that remembers
-          which sheet is your tracker, so you get the same tracker on every device. It holds only that sheet’s ID and name.
-        </li>
+        <li><strong>Your account:</strong> your name, your email address and your password, which is stored hashed, never as plain text.</li>
+        <li><strong>Which sheet is yours:</strong> the ID and name of the Google Sheet you connected.</li>
       </ul>
-
-      <h2>How your data is used</h2>
       <p>
-        Job Ledger uses this access only to show, add, change and delete the applications in your tracker sheet, at your request.
-        Your data moves directly between your browser and Google. It is not sold, shared, used for advertising, or used to train
-        AI models. Job Ledger does not use analytics or tracking cookies.
+        These are kept by Supabase, the service that runs Job Ledger’s accounts and its small server function. Job Ledger does not
+        use analytics, advertising or tracking cookies.
+      </p>
+
+      <h2>How your sheet is reached</h2>
+      <p>
+        To connect a sheet, you share it with Job Ledger’s Google service account (an address ending in
+        <code>iam.gserviceaccount.com</code>). When you use the app, your browser asks Job Ledger’s server function for your
+        applications. The function checks that you’re logged in, opens only the sheet connected to your account, and passes the
+        data back to you. It does not save it.
       </p>
       <p>
-        Job Ledger’s use of information received from Google APIs adheres to the
-        <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noreferrer"
-          >Google API Services User Data Policy</a
-        >, including the Limited Use requirements.
+        Job Ledger cannot see any other file in your Google Drive, or anything else in your Google account. Each sheet can be
+        connected to only one Job Ledger account.
       </p>
 
       <h2>What is kept in your browser</h2>
       <p>
-        To keep you signed in between visits, your browser stores a Google access token that expires after about an hour, your
-        name, email and picture, the ID of your tracker sheet, and some display choices. If you try the sample data, it is kept
-        in your browser only. Signing out removes the token, your profile and the sheet ID from the browser.
+        Your browser stores your login session, so you stay logged in, and the ID of your sheet and some display choices. If you
+        try the sample data, it is kept in your browser only. Logging out removes the session and the sheet ID.
       </p>
 
       <h2>Removing access and deleting your data</h2>
       <ul>
         <li>
-          Remove Job Ledger’s access at any time on your
-          <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">Google Account’s third-party connections page</a>.
+          Stop sharing your sheet with Job Ledger’s service account (in the sheet, click Share) and Job Ledger can no longer open
+          it.
         </li>
         <li>Your tracker is an ordinary Google Sheet: you can download it or delete it from Google Drive.</li>
-        <li>
-          To delete the hidden settings file, open Google Drive, go to Settings, then Manage apps, find Job Ledger and choose
-          Delete hidden app data.
-        </li>
+        <li>To delete your Job Ledger account, open an issue on GitHub (below) and it will be removed with the record of your sheet.</li>
       </ul>
 
       <h2>Contact</h2>

@@ -1,6 +1,6 @@
 import { isoToSerial, parseLooseDate, serialToISO } from './dates';
 import { jobKey, nextAppliedId, nextListId } from './derive';
-import { sheetsApi } from './google';
+import { sheetsApi } from './api';
 import { COMPUTED_FIELDS, HEADERS, LISTS, listDef } from './schema';
 import {
   ConflictError,

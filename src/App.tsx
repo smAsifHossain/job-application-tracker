@@ -3,13 +3,13 @@ import { Dialog, Summary, Toasts, Toolbar, TopBar, type Toast } from './componen
 import { JobPanel, type PanelState } from './components/JobPanel';
 import { JobTable } from './components/JobTable';
 import { Landing } from './components/Landing';
-import { AccountDialog, ChooseSheet, SignIn } from './components/Setup';
-import { createTrackerSheet, ensureTrackerTabs, loadUserSheet, pickSpreadsheet, saveUserSheet } from './lib/account';
-import { cacheSheet, loadCachedSheet, loadConfig, saveConfig, type AppConfig, type Mode, type SheetRef } from './lib/config';
+import { AccountDialog, AuthScreen, ConnectSheet, type AuthMode } from './components/Setup';
+import { connectSheet, ensureTrackerTabs, loadUserSheet } from './lib/account';
+import { AuthError, currentSession, logOut, onAuthChange, profileOf, type Profile } from './lib/api';
+import { backendReady, cacheSheet, loadCachedSheet, loadConfig, saveConfig, type AppConfig, type Mode, type SheetRef } from './lib/config';
 import { todayISO } from './lib/dates';
 import { jobKey } from './lib/derive';
 import { DemoStore } from './lib/demoStore';
-import { AuthError, getStoredProfile, hasValidToken, preloadGoogle, signIn, signOut, type Profile } from './lib/google';
 import { HEADERS, LISTS, listDef } from './lib/schema';
 import { SheetsStore } from './lib/sheetsStore';
 import { ConflictError, draftOf, type DataStore, type Job, type JobDraft, type ListKind } from './lib/types';
@@ -32,16 +32,19 @@ const byList = <T,>(make: (l: ListKind) => T) =>
 
 export default function App() {
   const [config, setConfig] = useState<AppConfig>(loadConfig);
-  const [authed, setAuthed] = useState(hasValidToken);
-  const [authBusy, setAuthBusy] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [needsReauth, setNeedsReauth] = useState(false);
-  const [profile, setProfile] = useState<Profile | null>(getStoredProfile);
+  // Account (email + password). 'loading' until the saved session has been checked.
+  const [session, setSession] = useState<'loading' | 'in' | 'out'>(backendReady() ? 'loading' : 'out');
+  const authed = session === 'in';
+  const [profile, setProfile] = useState<Profile | null>(null);
+  /** Sign up / log in screen opened from the landing page or the sample data. */
+  const [authView, setAuthView] = useState<AuthMode | null>(null);
+  const [recovery, setRecovery] = useState(false);
 
-  // The signed-in user's tracker sheet: cached here, remembered in their Drive.
+  // The signed-in user's tracker sheet: cached here, remembered by the server.
   const [sheet, setSheet] = useState<SheetRef | null>(loadCachedSheet);
   const [sheetLookup, setSheetLookup] = useState<'idle' | 'loading' | 'none'>('idle');
-  const [sheetBusy, setSheetBusy] = useState<'create' | 'pick' | null>(null);
+  const [changingSheet, setChangingSheet] = useState(false);
+  const [sheetBusy, setSheetBusy] = useState(false);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const lookedUp = useRef(false);
 
@@ -87,8 +90,8 @@ export default function App() {
   const handleError = useCallback(
     (e: unknown) => {
       if (e instanceof AuthError) {
-        setNeedsReauth(true);
-        toast('Your Google sign-in expired. Sign in again, then retry.', 'error');
+        setSession('out');
+        toast('Please log in again.', 'error');
       } else {
         toast(e instanceof Error ? e.message : String(e), 'error');
       }
@@ -108,10 +111,9 @@ export default function App() {
         setJobs(data);
         setLastSync(Date.now());
         setLoadError(null);
-        setNeedsReauth(false);
       } catch (e) {
         if (e instanceof AuthError) {
-          setNeedsReauth(true);
+          setSession('out');
         } else if (!opts.silent) {
           setLoadError(e instanceof Error ? e.message : String(e));
           handleError(e);
@@ -135,7 +137,7 @@ export default function App() {
 
   // Background sync: every 30 s while the page is visible, and on coming back to it.
   useEffect(() => {
-    if (!ready || needsReauth) return;
+    if (!ready) return;
     const tick = () => {
       if (document.visibilityState === 'visible' && !busyRef.current) void refresh({ silent: true });
     };
@@ -148,22 +150,45 @@ export default function App() {
       clearInterval(t);
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [ready, needsReauth, refresh, lastSync]);
+  }, [ready, refresh, lastSync]);
 
+  // Keep track of the logged-in account. Sessions renew themselves; no hourly sign-in.
   useEffect(() => {
-    if (config.mode !== 'demo') void preloadGoogle();
-  }, [config.mode]);
+    if (!backendReady()) return;
+    void currentSession().then((s) => {
+      setProfile(profileOf(s?.user));
+      setSession(s ? 'in' : 'out');
+    });
+    const sub = onAuthChange((event, s) => {
+      setProfile(profileOf(s?.user));
+      setSession(s ? 'in' : 'out');
+      if (event === 'PASSWORD_RECOVERY') setRecovery(true);
+    });
+    return () => sub.unsubscribe();
+  }, []);
+
+  // Just signed up or logged in from the sign-up screen: open the tracker in place of that screen.
+  useEffect(() => {
+    if (session === 'in' && authView) {
+      setAuthView(null);
+      applyConfig({ ...config, mode: 'sheets' });
+      history.replaceState({ jl: 'sheets' }, '', '#app');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, authView]);
 
   // Browser Back / Forward move between the landing page and the app.
   useEffect(() => {
     // Opened straight into the app (a returning visit): put the landing page one step back.
     const start = loadConfig().mode;
-    if (start && !history.state?.jl) {
+    if (start && !history.state?.jl && !/access_token|error_description|type=/.test(location.hash)) {
       history.replaceState(null, '', location.pathname + location.search);
       history.pushState({ jl: start }, '', start === 'demo' ? '#demo' : '#app');
     }
     const onPop = () => {
-      const want = (history.state?.jl ?? null) as Mode | null;
+      const jl = (history.state?.jl ?? null) as Mode | 'auth' | null;
+      const want: Mode | null = jl === 'auth' ? null : jl;
+      setAuthView(jl === 'auth' ? (location.hash === '#signup' ? 'signup' : 'login') : null);
       setPanel(null);
       setAccountOpen(false);
       setConfirm(null);
@@ -188,21 +213,20 @@ export default function App() {
     loadUserSheet()
       .then((found) => {
         if (found) {
-          if (found.id !== cached?.id) {
+          if (found.id !== cached?.id || found.title !== cached?.title) {
             cacheSheet(found);
             setSheet(found);
           }
           setSheetLookup('idle');
-        } else if (cached) {
-          setSheetLookup('idle');
-          void saveUserSheet(cached).catch(() => {});
         } else {
+          cacheSheet(null);
+          setSheet(null);
           setSheetLookup('none');
         }
       })
       .catch((e) => {
         lookedUp.current = false;
-        if (e instanceof AuthError) setAuthed(false);
+        if (e instanceof AuthError) setSession('out');
         else if (!cached) {
           setSheetError(e instanceof Error ? e.message : String(e));
           setSheetLookup('none');
@@ -393,44 +417,33 @@ export default function App() {
     });
   }
 
-  async function doSignIn() {
-    setAuthBusy(true);
-    setAuthError(null);
-    try {
-      const p = await signIn(config.clientId);
-      if (p.email !== profile?.email) {
-        // A different account: forget the previous person's sheet and view.
-        lookedUp.current = false;
-        setSheet(loadCachedSheet());
-        setJobs(null);
-      }
-      setProfile(p);
+  async function doLogOut() {
+    guard(async () => {
+      await logOut().catch(() => {});
+      lookedUp.current = false;
+      setSheet(null);
+      setSheetLookup('idle');
+      setSheetError(null);
+      setChangingSheet(false);
+      setJobs(null);
       setAccountOpen(false);
-      if (config.mode !== 'sheets') enter('sheets');
-      setAuthed(true);
-      setNeedsReauth(false);
-      if (jobs) void refresh({ silent: true });
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setAuthError(msg);
-      if (config.mode === 'demo') toast(msg, 'error');
-    } finally {
-      setAuthBusy(false);
-    }
+      applyConfig({ ...config, mode: null });
+      if (history.state?.jl) history.replaceState(null, '', location.pathname + location.search);
+      toast('Logged out.');
+    });
   }
 
-  function doSignOut() {
-    signOut();
-    lookedUp.current = false;
-    setAuthed(false);
-    setProfile(null);
-    setSheet(null);
-    setSheetLookup('idle');
-    setSheetError(null);
-    setJobs(null);
-    setAccountOpen(false);
-    applyConfig({ ...config, mode: null });
-    if (history.state?.jl) history.replaceState(null, '', location.pathname + location.search);
+  /** Show the sign-up or log-in screen. From the app, it takes that page's place in the history. */
+  function openAuth(m: AuthMode) {
+    guard(() => {
+      setAccountOpen(false);
+      setPanel(null);
+      const fromApp = !!config.mode && !!history.state?.jl;
+      applyConfig({ ...config, mode: null });
+      setAuthView(m);
+      if (fromApp) history.replaceState({ jl: 'auth' }, '', '#' + m);
+      else history.pushState({ jl: 'auth' }, '', '#' + m);
+    });
   }
 
   function applyConfig(c: AppConfig) {
@@ -453,54 +466,30 @@ export default function App() {
       setPanel(null);
       setAccountOpen(false);
       if (history.state?.jl) history.back();
-      else applyConfig({ ...config, mode: null });
+      else {
+        setAuthView(null);
+        applyConfig({ ...config, mode: null });
+      }
     });
   }
 
-  async function adoptSheet(s: SheetRef) {
-    await saveUserSheet(s);
-    cacheSheet(s);
-    setSheetLookup('idle');
-    setAccountOpen(false);
-    setSheet(s);
-  }
-
-  function sheetFailed(e: unknown) {
-    if (e instanceof AuthError) {
-      setAuthed(false);
-      return;
-    }
-    if (jobs) handleError(e);
-    else setSheetError(e instanceof Error ? e.message : String(e));
-  }
-
-  async function doCreateSheet() {
-    setSheetBusy('create');
+  async function doConnect(sheetId: string) {
+    setSheetBusy(true);
     setSheetError(null);
     try {
-      const s = await createTrackerSheet();
-      await adoptSheet(s);
-      toast(`Created “${s.title}” in your Google Drive.`);
+      const linked = await connectSheet(sheetId);
+      const { title, added } = await ensureTrackerTabs(linked.id);
+      const s = { id: linked.id, title };
+      cacheSheet(s);
+      setSheetLookup('idle');
+      setChangingSheet(false);
+      setSheet(s);
+      toast(added.length ? `Connected “${title}”. Added the ${added.join(', ')} tab${added.length > 1 ? 's' : ''}.` : `Connected “${title}”.`);
     } catch (e) {
-      sheetFailed(e);
+      if (e instanceof AuthError) setSession('out');
+      else setSheetError(e instanceof Error ? e.message : String(e));
     } finally {
-      setSheetBusy(null);
-    }
-  }
-
-  async function doPickSheet() {
-    setSheetBusy('pick');
-    setSheetError(null);
-    try {
-      const picked = await pickSpreadsheet();
-      if (!picked) return;
-      const { title, added } = await ensureTrackerTabs(picked.id);
-      await adoptSheet({ id: picked.id, title });
-      toast(added.length ? `Using “${title}”. Added the ${added.join(', ')} tab${added.length > 1 ? 's' : ''}.` : `Using “${title}”.`);
-    } catch (e) {
-      sheetFailed(e);
-    } finally {
-      setSheetBusy(null);
+      setSheetBusy(false);
     }
   }
 
@@ -543,14 +532,15 @@ export default function App() {
       profile={profile}
       sheet={sheet}
       onClose={() => setAccountOpen(false)}
-      onSignOut={doSignOut}
-      onPick={() => void doPickSheet()}
-      onCreate={() => void doCreateSheet()}
-      onDemo={() => enter('demo')}
-      onUseGoogle={() => {
-        if (authed) enter('sheets');
-        else void doSignIn();
+      onLogOut={() => void doLogOut()}
+      onChangeSheet={() => {
+        setAccountOpen(false);
+        setSheetError(null);
+        setChangingSheet(true);
       }}
+      onDemo={() => enter('demo')}
+      onSignUp={() => (authed ? enter('sheets') : openAuth('signup'))}
+      onLogIn={() => (authed ? enter('sheets') : openAuth('login'))}
       onResetDemo={() => {
         DemoStore.reset();
         setAccountOpen(false);
@@ -560,47 +550,61 @@ export default function App() {
     />
   );
 
+  if (recovery) {
+    return (
+      <AuthScreen
+        initial="recovery"
+        onHome={goHome}
+        onRecovered={() => {
+          setRecovery(false);
+          toast('Your new password is saved.');
+          if (config.mode !== 'sheets') enter('sheets');
+        }}
+      />
+    );
+  }
+
   if (!config.mode) {
+    if (authView && !authed) return <AuthScreen key={authView} initial={authView} onHome={goHome} onRecovered={() => {}} />;
     return (
       <Landing
-        busy={authBusy}
-        error={authError}
         account={authed ? profile : null}
-        onSignIn={() => void doSignIn()}
+        onSignUp={() => openAuth('signup')}
+        onLogIn={() => openAuth('login')}
         onOpen={() => enter('sheets')}
         onDemo={() => enter('demo')}
       />
     );
   }
 
-  if (config.mode === 'sheets' && !authed) {
-    return <SignIn profile={profile} busy={authBusy} error={authError} onSignIn={() => void doSignIn()} onSwitch={doSignOut} onHome={goHome} />;
-  }
+  const loadingCard = (text: string) => (
+    <main className="setup">
+      <div className="setup-card">
+        <p className="loading">
+          <span className="loading-bar" />
+          {text}
+        </p>
+      </div>
+    </main>
+  );
 
-  if (config.mode === 'sheets' && !sheet) {
-    if (sheetLookup !== 'none') {
+  if (config.mode === 'sheets') {
+    if (session === 'loading') return loadingCard('Opening your account…');
+    if (session === 'out') return <AuthScreen key="login" initial="login" onHome={goHome} onRecovered={() => {}} />;
+    if (!sheet || changingSheet) {
+      if (!changingSheet && sheetLookup !== 'none') return loadingCard('Finding your tracker…');
       return (
-        <main className="setup">
-          <div className="setup-card">
-            <p className="loading">
-              <span className="loading-bar" />
-              Finding your tracker…
-            </p>
-          </div>
-        </main>
+        <ConnectSheet
+          profile={profile}
+          busy={sheetBusy}
+          error={sheetError}
+          onConnect={(id) => void doConnect(id)}
+          onCancel={changingSheet && sheet ? () => setChangingSheet(false) : undefined}
+          onLogOut={() => void doLogOut()}
+          onHome={goHome}
+        />
       );
     }
-    return (
-      <ChooseSheet
-        onHome={goHome}
-        profile={profile}
-        busy={sheetBusy}
-        error={sheetError}
-        onCreate={() => void doCreateSheet()}
-        onPick={() => void doPickSheet()}
-        onSignOut={doSignOut}
-      />
-    );
   }
 
   if (!jobs) {
@@ -616,8 +620,8 @@ export default function App() {
                   Try again
                 </button>
                 {config.mode === 'sheets' && (
-                  <button type="button" className="btn" onClick={() => void doPickSheet()} disabled={!!sheetBusy}>
-                    Choose another sheet
+                  <button type="button" className="btn" onClick={() => setChangingSheet(true)}>
+                    Connect a different sheet
                   </button>
                 )}
                 <button type="button" className="btn btn-ghost" onClick={() => setAccountOpen(true)}>
@@ -667,17 +671,9 @@ export default function App() {
         onSettings={() => setAccountOpen(true)}
         profile={config.mode === 'sheets' ? profile : null}
         onHome={goHome}
-        onSignUp={() => void doSignIn()}
-        signUpBusy={authBusy}
+        onSignUp={() => openAuth('signup')}
+        signUpBusy={false}
       />
-      {needsReauth && (
-        <div className="banner">
-          <span>Your Google sign-in expired, so changes aren’t syncing.</span>
-          <button type="button" className="btn btn-small btn-primary" onClick={() => void doSignIn()} disabled={authBusy}>
-            {authBusy ? 'Opening Google…' : 'Sign in again'}
-          </button>
-        </div>
-      )}
       <div className="workspace">
         <main className="content">
           <Summary list={list} jobs={listJobs} filters={f} onFilter={setF} />

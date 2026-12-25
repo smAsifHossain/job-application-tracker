@@ -21,7 +21,7 @@ interface Body {
 let sheets: FakeSheet[] = [];
 let writes: Record<string, any>[] = [];
 
-vi.mock('./google', () => ({
+vi.mock('./api', () => ({
   sheetsApi: (path: string, init?: { method?: string; body?: Body }) => fake(path, init),
 }));
 
