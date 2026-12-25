@@ -11,7 +11,7 @@ export interface AppConfig {
 const env = import.meta.env;
 const pick = (v: unknown, fallback: string) => (typeof v === 'string' && v.trim()) || fallback;
 /** The Supabase project that runs the server function, e.g. https://abcd.supabase.co */
-const PROJECT_URL = pick(env.VITE_SUPABASE_URL, '').replace(/\/+$/, '');
+const PROJECT_URL = pick(env.VITE_SUPABASE_URL, 'https://afwlhpvyfxootaqdbrsf.supabase.co').replace(/\/+$/, '');
 export const SERVER = {
   url: PROJECT_URL ? `${PROJECT_URL}/functions/v1/sheets` : '',
   /** The Google service account each user shares their sheet with. */

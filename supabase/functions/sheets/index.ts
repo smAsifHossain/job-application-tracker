@@ -200,7 +200,7 @@ async function googleToken(): Promise<string> {
   const claims = b64url(
     JSON.stringify({
       iss: sa.client_email,
-      scope: 'https://www.googleapis.com/auth/spreadsheets',
+      scope: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.metadata.readonly',
       aud: 'https://oauth2.googleapis.com/token',
       iat: now,
       exp: now + 3600,
@@ -280,6 +280,14 @@ Deno.serve(async (req) => {
       }
       if (!res.ok) return fail(`Google said: ${(await res.json())?.error?.message ?? res.statusText}`, 502);
       const title = (await res.json()).properties?.title ?? 'Untitled spreadsheet';
+      // Reading isn't enough (public sheets are readable by anyone): the owner must have shared it as an Editor.
+      const drive = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=capabilities(canEdit)&supportsAllDrives=true`, {
+        headers: { Authorization: `Bearer ${await googleToken()}` },
+      });
+      const canEdit = drive.ok && (await drive.json()).capabilities?.canEdit === true;
+      if (!canEdit) {
+        return fail(`Job Ledger can see that sheet but can’t edit it. Share it with ${serviceAccount().client_email} as an Editor, then try again.`);
+      }
       const [owner] = await sql`select user_id from job_ledger.trackers where sheet_id = ${id}`;
       if (owner && owner.user_id !== userId) return fail('That sheet is already connected to another Job Ledger account.', 409);
       await sql`
