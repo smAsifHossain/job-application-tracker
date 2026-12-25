@@ -1,0 +1,264 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { relativeTime } from '../lib/dates';
+import { LISTS } from '../lib/schema';
+import type { Job, ListKind } from '../lib/types';
+import { countBy, type Filters } from '../lib/view';
+import { CloseIcon, PlusIcon, RefreshIcon, SearchIcon, SettingsIcon } from './icons';
+
+// ---------- Top bar ----------
+
+export function TopBar(props: {
+  list: ListKind;
+  counts: Record<ListKind, number>;
+  onList: (l: ListKind) => void;
+  lastSync: number | null;
+  syncing: boolean;
+  demo: boolean;
+  onRefresh: () => void;
+  onNew: () => void;
+  onSettings: () => void;
+}) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 15_000);
+    return () => clearInterval(t);
+  }, []);
+
+  return (
+    <header className="topbar">
+      <div className="topbar-row">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden />
+          <span className="brand-name">Job Ledger</span>
+          {props.demo && <span className="brand-tag">Sample data</span>}
+        </div>
+        <div className="topbar-actions">
+          <button type="button" className="sync" onClick={props.onRefresh} disabled={props.syncing} title="Reload from the sheet">
+            <RefreshIcon className={props.syncing ? 'spin' : undefined} />
+            <span className="sync-text">
+              {props.syncing ? 'Syncing…' : props.lastSync ? `Synced ${relativeTime(props.lastSync)}` : 'Not synced'}
+            </span>
+          </button>
+          <button type="button" className="btn btn-icon" onClick={props.onSettings} aria-label="Settings" title="Settings">
+            <SettingsIcon />
+          </button>
+          <button type="button" className="btn btn-primary" onClick={props.onNew} title="New (N)">
+            <PlusIcon />
+            <span className="hide-narrow">New</span>
+          </button>
+        </div>
+      </div>
+      <nav className="tabs" aria-label="Lists">
+        {LISTS.map((l) => (
+          <button
+            key={l.kind}
+            type="button"
+            className={l.kind === props.list ? 'tab is-active' : 'tab'}
+            aria-current={l.kind === props.list ? 'page' : undefined}
+            onClick={() => props.onList(l.kind)}
+          >
+            <span className="tab-label">{l.label}</span>
+            <span className="tab-label-short">{l.short}</span>
+            <span className="tab-count mono">{props.counts[l.kind]}</span>
+          </button>
+        ))}
+      </nav>
+    </header>
+  );
+}
+
+// ---------- Summary figures ----------
+
+interface Figure {
+  value: number;
+  label: string;
+  filter?: Partial<Filters>;
+  tone?: 'due' | 'reply' | 'bad';
+}
+
+export function Summary({ list, jobs, filters, onFilter }: {
+  list: ListKind;
+  jobs: Job[];
+  filters: Filters;
+  onFilter: (f: Partial<Filters>) => void;
+}) {
+  const byStatus = countBy(jobs, (j) => j.status);
+  const byAction = countBy(jobs, (j) => j.nextAction);
+  let figs: Figure[];
+  if (list === 'applied') {
+    const employers = new Set(jobs.map((j) => j.employer.toLowerCase()).filter(Boolean)).size;
+    figs = [
+      { value: jobs.length, label: 'applications' },
+      { value: employers, label: 'employers' },
+      { value: byAction.get('Follow up now') ?? 0, label: 'follow-ups due', filter: { nextAction: 'Follow up now' }, tone: 'due' },
+      { value: byAction.get('Reply to follow-up') ?? 0, label: 'replies to answer', filter: { nextAction: 'Reply to follow-up' }, tone: 'reply' },
+      { value: byAction.get('Await response') ?? 0, label: 'awaiting reply', filter: { nextAction: 'Await response' } },
+      { value: byStatus.get('Interviewing') ?? 0, label: 'interviewing', filter: { status: 'Interviewing' }, tone: 'reply' },
+      { value: byStatus.get('Rejected') ?? 0, label: 'rejected', filter: { status: 'Rejected' }, tone: 'bad' },
+    ].filter((f, i) => i < 3 || f.value > 0) as Figure[];
+  } else {
+    figs = [
+      { value: byStatus.get('To apply') ?? 0, label: 'to apply', filter: { status: 'To apply' } },
+      { value: byStatus.get('In progress') ?? 0, label: 'in progress', filter: { status: 'In progress' } },
+      { value: byStatus.get('Applied') ?? 0, label: 'applied', filter: { status: 'Applied' } },
+      { value: byStatus.get('Skip') ?? 0, label: 'skipped', filter: { status: 'Skip' } },
+    ];
+  }
+
+  const isActive = (f?: Partial<Filters>) =>
+    !!f && (f.status ? filters.status === f.status : true) && (f.nextAction ? filters.nextAction === f.nextAction : true);
+
+  return (
+    <section className="summary" aria-label="Summary">
+      {figs.map((f) => {
+        const inner = (
+          <>
+            <span className={`fig-value${f.tone && f.value > 0 ? ` fig-${f.tone}` : ''}`}>{f.value}</span>
+            <span className="fig-label">{f.label}</span>
+          </>
+        );
+        if (!f.filter) return <div key={f.label} className="fig">{inner}</div>;
+        const active = isActive(f.filter);
+        return (
+          <button
+            key={f.label}
+            type="button"
+            className={active ? 'fig fig-btn is-active' : 'fig fig-btn'}
+            aria-pressed={active}
+            onClick={() => onFilter(active ? { status: null, nextAction: null } : { status: null, nextAction: null, ...f.filter })}
+          >
+            {inner}
+          </button>
+        );
+      })}
+    </section>
+  );
+}
+
+// ---------- Search + filters ----------
+
+export function Toolbar({ jobs, statuses, filters, onFilter, shown, searchRef }: {
+  jobs: Job[];
+  statuses: string[];
+  filters: Filters;
+  onFilter: (f: Partial<Filters>) => void;
+  shown: number;
+  searchRef: React.RefObject<HTMLInputElement | null>;
+}) {
+  const counts = countBy(jobs, (j) => j.status);
+  const options = [...new Set([...statuses, ...counts.keys()])].filter(Boolean);
+  const anyFilter = filters.query || filters.status || filters.nextAction;
+  return (
+    <div className="toolbar">
+      <label className="search">
+        <SearchIcon />
+        <input
+          ref={searchRef}
+          type="search"
+          placeholder="Search employer, role, notes"
+          value={filters.query}
+          onChange={(e) => onFilter({ query: e.target.value })}
+          aria-label="Search"
+        />
+        <kbd className="hide-narrow">/</kbd>
+      </label>
+      <select
+        className="select"
+        value={filters.status ?? ''}
+        onChange={(e) => onFilter({ status: e.target.value || null })}
+        aria-label="Filter by status"
+      >
+        <option value="">All statuses</option>
+        {options.map((s) => (
+          <option key={s} value={s}>
+            {s} ({counts.get(s) ?? 0})
+          </option>
+        ))}
+      </select>
+      {filters.nextAction && (
+        <button type="button" className="chip" onClick={() => onFilter({ nextAction: null })}>
+          {filters.nextAction}
+          <CloseIcon width={12} height={12} />
+        </button>
+      )}
+      <span className="toolbar-count mono">
+        {anyFilter ? `${shown} of ${jobs.length}` : `${jobs.length}`}
+        {anyFilter && (
+          <button type="button" className="link-btn" onClick={() => onFilter({ query: '', status: null, nextAction: null })}>
+            Clear
+          </button>
+        )}
+      </span>
+    </div>
+  );
+}
+
+// ---------- Dialog ----------
+
+export function Dialog({ title, children, actions, onClose }: {
+  title: string;
+  children: ReactNode;
+  actions: ReactNode;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="dialog"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current) onClose();
+      }}
+    >
+      <div className="dialog-body">
+        <h2 className="dialog-title">{title}</h2>
+        <div className="dialog-text">{children}</div>
+        <div className="dialog-actions">{actions}</div>
+      </div>
+    </dialog>
+  );
+}
+
+// ---------- Toasts ----------
+
+export interface Toast {
+  id: number;
+  text: string;
+  tone: 'ok' | 'error';
+  action?: { label: string; run: () => void };
+}
+
+export function Toasts({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id: number) => void }) {
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {toasts.map((t) => (
+        <div key={t.id} className={`toast toast-${t.tone}`}>
+          <span>{t.text}</span>
+          {t.action && (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                t.action!.run();
+                onDismiss(t.id);
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
+          <button type="button" className="toast-x" aria-label="Dismiss" onClick={() => onDismiss(t.id)}>
+            <CloseIcon width={12} height={12} />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -1,0 +1,103 @@
+import type { ReactNode } from 'react';
+import { daysBetween, formatShort, todayISO } from '../lib/dates';
+
+export type Tone = 'ok' | 'wait' | 'reply' | 'bad' | 'muted' | 'todo';
+
+export function toneOf(status: string): Tone {
+  switch (status) {
+    case 'Applied':
+    case 'Accepted':
+    case 'Offer':
+      return 'ok';
+    case 'Follow-up sent':
+    case 'Follow-up email not found':
+    case 'In progress':
+      return 'wait';
+    case 'Follow-up reply received':
+    case 'Interviewing':
+      return 'reply';
+    case 'Rejected':
+      return 'bad';
+    case 'To apply':
+      return 'todo';
+    default:
+      return 'muted';
+  }
+}
+
+export function Dot({ tone }: { tone: Tone }) {
+  return <span className={`dot dot-${tone}`} aria-hidden />;
+}
+
+export function StatusLabel({ status }: { status: string }) {
+  if (!status) return <span className="faint">No status</span>;
+  return (
+    <span className="status">
+      <Dot tone={toneOf(status)} />
+      {status}
+    </span>
+  );
+}
+
+export function actionClass(nextAction: string): string {
+  if (nextAction === 'Follow up now') return 'act act-due';
+  if (nextAction === 'Reply to follow-up') return 'act act-reply';
+  if (nextAction === 'Add applied date') return 'act act-warn';
+  return 'act';
+}
+
+/** "Dec 17 · 7d late" when the follow-up is overdue. */
+export function DueDate({ iso, nextAction }: { iso: string; nextAction: string }) {
+  if (!iso) return <span className="faint">—</span>;
+  const late = daysBetween(iso, todayISO());
+  const due = nextAction === 'Follow up now';
+  return (
+    <span className={due ? 'due due-late' : 'due'}>
+      {formatShort(iso)}
+      {due && late > 0 && <span className="late"> · {late}d late</span>}
+      {due && late === 0 && <span className="late"> · today</span>}
+    </span>
+  );
+}
+
+const URL_RE = /(https?:\/\/[^\s<>"]+[^\s<>"().,;:!?'\]])/g;
+
+function linkLabel(url: string): string {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, '');
+    if (host === 'mail.google.com') return 'Gmail message';
+    if (host.endsWith('linkedin.com')) return 'LinkedIn';
+    if (host === 'drive.google.com') return 'Drive folder';
+    if (host === 'docs.google.com') return 'Google Doc';
+    return host;
+  } catch {
+    return url;
+  }
+}
+
+/** Plain text with URLs turned into short links. Keeps line breaks (via CSS). */
+export function Linkified({ text }: { text: string }) {
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(URL_RE)) {
+    const i = m.index ?? 0;
+    if (i > last) out.push(text.slice(last, i));
+    out.push(
+      <a key={i} href={m[0]} target="_blank" rel="noreferrer" title={m[0]}>
+        {linkLabel(m[0])}
+      </a>,
+    );
+    last = i + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return <>{out}</>;
+}
+
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
