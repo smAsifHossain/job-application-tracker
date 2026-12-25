@@ -7,3 +7,6 @@ dist
 # Local notes and tool settings
 PLAN.md
 .claude/
+
+# Supabase CLI cache
+supabase/.temp/
