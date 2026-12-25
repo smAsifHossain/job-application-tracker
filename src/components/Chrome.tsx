@@ -3,7 +3,7 @@ import { relativeTime } from '../lib/dates';
 import { LISTS } from '../lib/schema';
 import type { Job, ListKind } from '../lib/types';
 import { countBy, type Filters } from '../lib/view';
-import { CloseIcon, PlusIcon, RefreshIcon, SearchIcon, SettingsIcon } from './icons';
+import { ArrowLeftIcon, CloseIcon, PlusIcon, RefreshIcon, SearchIcon, SettingsIcon } from './icons';
 import { Avatar } from './ui';
 import type { Profile } from '../lib/google';
 
@@ -20,6 +20,9 @@ export function TopBar(props: {
   onNew: () => void;
   onSettings: () => void;
   profile: Profile | null;
+  onHome: () => void;
+  onSignUp: () => void;
+  signUpBusy: boolean;
 }) {
   const [, tick] = useState(0);
   useEffect(() => {
@@ -29,12 +32,28 @@ export function TopBar(props: {
 
   return (
     <header className="topbar">
+      {props.demo && (
+        <div className="demo-strip">
+          <span className="demo-strip-text">
+            <strong>Sample data.</strong>
+            <span className="hide-narrow"> Made-up applications, saved only in this browser.</span>
+          </span>
+          <span className="demo-strip-actions">
+            <button type="button" className="btn btn-small btn-primary" onClick={props.onSignUp} disabled={props.signUpBusy}>
+              {props.signUpBusy ? 'Opening Google…' : 'Sign up free'}
+            </button>
+            <button type="button" className="btn btn-small" onClick={props.onHome}>
+              <ArrowLeftIcon />
+              Exit
+            </button>
+          </span>
+        </div>
+      )}
       <div className="topbar-row">
-        <div className="brand">
+        <button type="button" className="brand brand-btn" onClick={props.onHome} title="Job Ledger home">
           <span className="brand-mark" aria-hidden />
           <span className="brand-name">Job Ledger</span>
-          {props.demo && <span className="brand-tag">Sample data</span>}
-        </div>
+        </button>
         <div className="topbar-actions">
           <button type="button" className="sync" onClick={props.onRefresh} disabled={props.syncing} title="Reload from the sheet">
             <RefreshIcon className={props.syncing ? 'spin' : undefined} />

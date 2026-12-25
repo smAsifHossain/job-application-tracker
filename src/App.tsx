@@ -5,7 +5,7 @@ import { JobTable } from './components/JobTable';
 import { Landing } from './components/Landing';
 import { AccountDialog, ChooseSheet, SignIn } from './components/Setup';
 import { createTrackerSheet, ensureTrackerTabs, loadUserSheet, pickSpreadsheet, saveUserSheet } from './lib/account';
-import { cacheSheet, loadCachedSheet, loadConfig, saveConfig, type AppConfig, type SheetRef } from './lib/config';
+import { cacheSheet, loadCachedSheet, loadConfig, saveConfig, type AppConfig, type Mode, type SheetRef } from './lib/config';
 import { todayISO } from './lib/dates';
 import { jobKey } from './lib/derive';
 import { DemoStore } from './lib/demoStore';
@@ -153,6 +153,31 @@ export default function App() {
   useEffect(() => {
     if (config.mode !== 'demo') void preloadGoogle();
   }, [config.mode]);
+
+  // Browser Back / Forward move between the landing page and the app.
+  useEffect(() => {
+    // Opened straight into the app (a returning visit): put the landing page one step back.
+    const start = loadConfig().mode;
+    if (start && !history.state?.jl) {
+      history.replaceState(null, '', location.pathname + location.search);
+      history.pushState({ jl: start }, '', start === 'demo' ? '#demo' : '#app');
+    }
+    const onPop = () => {
+      const want = (history.state?.jl ?? null) as Mode | null;
+      setPanel(null);
+      setAccountOpen(false);
+      setConfirm(null);
+      setDirty(false);
+      setConfig((c) => {
+        if (c.mode === want) return c;
+        const next = { ...c, mode: want };
+        saveConfig(next);
+        return next;
+      });
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   // After sign-in, find which sheet is this person's (once per session, so other devices' changes are picked up).
   useEffect(() => {
@@ -381,7 +406,7 @@ export default function App() {
       }
       setProfile(p);
       setAccountOpen(false);
-      if (config.mode !== 'sheets') applyConfig({ ...config, mode: 'sheets' });
+      if (config.mode !== 'sheets') enter('sheets');
       setAuthed(true);
       setNeedsReauth(false);
       if (jobs) void refresh({ silent: true });
@@ -405,11 +430,31 @@ export default function App() {
     setJobs(null);
     setAccountOpen(false);
     applyConfig({ ...config, mode: null });
+    if (history.state?.jl) history.replaceState(null, '', location.pathname + location.search);
   }
 
   function applyConfig(c: AppConfig) {
     saveConfig(c);
     setConfig(c);
+  }
+
+  // ---------- navigation: landing page <-> app, with a browser history step ----------
+
+  /** Open the app (sample data or your tracker). Browser Back returns to the landing page. */
+  function enter(mode: Mode) {
+    setAccountOpen(false);
+    applyConfig({ ...config, mode });
+    if (history.state?.jl !== mode) history.pushState({ jl: mode }, '', mode === 'demo' ? '#demo' : '#app');
+  }
+
+  /** Back to the landing page. */
+  function goHome() {
+    guard(() => {
+      setPanel(null);
+      setAccountOpen(false);
+      if (history.state?.jl) history.back();
+      else applyConfig({ ...config, mode: null });
+    });
   }
 
   async function adoptSheet(s: SheetRef) {
@@ -501,15 +546,10 @@ export default function App() {
       onSignOut={doSignOut}
       onPick={() => void doPickSheet()}
       onCreate={() => void doCreateSheet()}
-      onDemo={() => {
-        setAccountOpen(false);
-        applyConfig({ ...config, mode: 'demo' });
-      }}
+      onDemo={() => enter('demo')}
       onUseGoogle={() => {
-        if (authed) {
-          setAccountOpen(false);
-          applyConfig({ ...config, mode: 'sheets' });
-        } else void doSignIn();
+        if (authed) enter('sheets');
+        else void doSignIn();
       }}
       onResetDemo={() => {
         DemoStore.reset();
@@ -522,12 +562,19 @@ export default function App() {
 
   if (!config.mode) {
     return (
-      <Landing busy={authBusy} error={authError} onSignIn={() => void doSignIn()} onDemo={() => applyConfig({ ...config, mode: 'demo' })} />
+      <Landing
+        busy={authBusy}
+        error={authError}
+        account={authed ? profile : null}
+        onSignIn={() => void doSignIn()}
+        onOpen={() => enter('sheets')}
+        onDemo={() => enter('demo')}
+      />
     );
   }
 
   if (config.mode === 'sheets' && !authed) {
-    return <SignIn profile={profile} busy={authBusy} error={authError} onSignIn={() => void doSignIn()} onSwitch={doSignOut} />;
+    return <SignIn profile={profile} busy={authBusy} error={authError} onSignIn={() => void doSignIn()} onSwitch={doSignOut} onHome={goHome} />;
   }
 
   if (config.mode === 'sheets' && !sheet) {
@@ -545,6 +592,7 @@ export default function App() {
     }
     return (
       <ChooseSheet
+        onHome={goHome}
         profile={profile}
         busy={sheetBusy}
         error={sheetError}
@@ -606,7 +654,7 @@ export default function App() {
     });
 
   return (
-    <div className={panel ? 'app has-panel' : 'app'}>
+    <div className={['app', panel && 'has-panel', config.mode === 'demo' && 'is-demo'].filter(Boolean).join(' ')}>
       <TopBar
         list={list}
         counts={counts}
@@ -618,6 +666,9 @@ export default function App() {
         onNew={openNew}
         onSettings={() => setAccountOpen(true)}
         profile={config.mode === 'sheets' ? profile : null}
+        onHome={goHome}
+        onSignUp={() => void doSignIn()}
+        signUpBusy={authBusy}
       />
       {needsReauth && (
         <div className="banner">

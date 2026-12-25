@@ -3,15 +3,21 @@ import { sheetUrl } from '../lib/account';
 import type { SheetRef } from '../lib/config';
 import type { Profile } from '../lib/google';
 import { Dialog } from './Chrome';
-import { ExternalIcon } from './icons';
+import { ArrowLeftIcon, ExternalIcon } from './icons';
 import { Avatar } from './ui';
 
 const PRIVACY = './privacy.html';
 
-function Card({ children }: { children: ReactNode }) {
+function Card({ children, onHome }: { children: ReactNode; onHome?: () => void }) {
   return (
     <main className="setup">
       <div className="setup-card">
+        {onHome && (
+          <button type="button" className="back-link" onClick={onHome}>
+            <ArrowLeftIcon />
+            Back to home
+          </button>
+        )}
         <div className="brand">
           <span className="brand-mark" aria-hidden />
           <span className="brand-name">Job Ledger</span>
@@ -31,15 +37,16 @@ function GoogleButton({ busy, onClick, children }: { busy: boolean; onClick: () 
 }
 
 /** Returning user whose Google session ended (tokens last about an hour). */
-export function SignIn({ profile, onSignIn, onSwitch, error, busy }: {
+export function SignIn({ profile, onSignIn, onSwitch, onHome, error, busy }: {
   profile: Profile | null;
+  onHome: () => void;
   onSignIn: () => void;
   onSwitch: () => void;
   error: string | null;
   busy: boolean;
 }) {
   return (
-    <Card>
+    <Card onHome={onHome}>
       <h1 className="setup-title">{profile ? `Welcome back, ${profile.name.split(' ')[0]}.` : 'Sign in to continue.'}</h1>
       <p className="muted">For your safety, Google sign-ins end after about an hour. Sign in again to open your tracker.</p>
       {profile && (
@@ -65,8 +72,9 @@ export function SignIn({ profile, onSignIn, onSwitch, error, busy }: {
 }
 
 /** New account: make a fresh tracker sheet, or point the app at one you already keep. */
-export function ChooseSheet({ profile, onCreate, onPick, onSignOut, error, busy }: {
+export function ChooseSheet({ profile, onCreate, onPick, onSignOut, onHome, error, busy }: {
   profile: Profile | null;
+  onHome: () => void;
   onCreate: () => void;
   onPick: () => void;
   onSignOut: () => void;
@@ -74,7 +82,7 @@ export function ChooseSheet({ profile, onCreate, onPick, onSignOut, error, busy 
   busy: 'create' | 'pick' | null;
 }) {
   return (
-    <Card>
+    <Card onHome={onHome}>
       <h1 className="setup-title">{profile ? `Hi ${profile.name.split(' ')[0]}, let’s set up your tracker.` : 'Set up your tracker.'}</h1>
       <p className="muted">Your applications are kept in a Google Sheet in your Drive. You can open and edit it any time.</p>
       <div className="choices">

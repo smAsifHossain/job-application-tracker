@@ -288,6 +288,52 @@ kbd {
   letter-spacing: -0.01em;
   font-size: 15px;
 }
+.brand-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+.brand-btn:hover .brand-name {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.app.is-demo {
+  --topbar-h: 141px;
+}
+.demo-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 44px;
+  margin: 0 calc(-1 * var(--pad-x));
+  padding: 0 var(--pad-x);
+  background: #f6ead2;
+  border-bottom: 1px solid #e7d3a8;
+  color: #6b4a10;
+  font-size: 13px;
+}
+.demo-strip-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.demo-strip-actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+.demo-strip .btn:not(.btn-primary) {
+  background: var(--paper-raised);
+}
+.demo-strip .btn svg {
+  width: 14px;
+  height: 14px;
+}
 .brand-tag {
   font-family: var(--mono);
   font-size: 11px;
@@ -1095,6 +1141,25 @@ td.c-due {
 }
 .setup-card > .btn-wide {
   margin-top: 8px;
+}
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.back-link:hover {
+  color: var(--ink);
+}
+.back-link svg {
+  width: 14px;
+  height: 14px;
 }
 .setup-points {
   margin: 0 0 24px;

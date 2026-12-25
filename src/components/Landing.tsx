@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { formatShort, idDatePart, toISO } from '../lib/dates';
 import { computeDerived } from '../lib/derive';
 import '../landing.css';
+import type { Profile } from '../lib/google';
 import { actionClass, Dot, toneOf } from './ui';
 
 const PRIVACY = './privacy.html';
@@ -171,8 +172,11 @@ const FEATURES: { title: string; text: string }[] = [
   },
 ];
 
-export function Landing({ onSignIn, onDemo, error, busy }: {
+export function Landing({ account, onSignIn, onOpen, onDemo, error, busy }: {
+  /** Set when someone is already signed in: the page offers to open their tracker. */
+  account: Profile | null;
   onSignIn: () => void;
+  onOpen: () => void;
   onDemo: () => void;
   error: string | null;
   busy: boolean;
@@ -194,9 +198,15 @@ export function Landing({ onSignIn, onDemo, error, busy }: {
             <button type="button" className="link-btn lp-demo-link" onClick={onDemo}>
               Demo
             </button>
-            <button type="button" className="btn btn-primary" onClick={onSignIn} disabled={busy}>
-              Sign in
-            </button>
+            {account ? (
+              <button type="button" className="btn btn-primary" onClick={onOpen}>
+                Open my tracker
+              </button>
+            ) : (
+              <button type="button" className="btn btn-primary" onClick={onSignIn} disabled={busy}>
+                Sign in
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -213,13 +223,23 @@ export function Landing({ onSignIn, onDemo, error, busy }: {
               Change the sheet on your laptop and the app catches up within 30 seconds.
             </p>
             <div className="lp-actions">
-              <SignUpButton busy={busy} onClick={onSignIn} />
+              {account ? (
+                <button type="button" className="lp-google lp-open" onClick={onOpen}>
+                  Open my tracker
+                </button>
+              ) : (
+                <SignUpButton busy={busy} onClick={onSignIn} />
+              )}
               <button type="button" className="btn lp-btn-quiet" onClick={onDemo}>
                 Try it with sample data
               </button>
             </div>
             {error && <p className="field-error lp-error">{error}</p>}
-            <p className="lp-fine">Free and open source. Your data goes straight from your browser to Google.</p>
+            <p className="lp-fine">
+              {account
+                ? `Signed in as ${account.email}.`
+                : 'Free and open source. Your data goes straight from your browser to Google.'}
+            </p>
           </div>
           <Preview />
         </section>
@@ -322,7 +342,13 @@ export function Landing({ onSignIn, onDemo, error, busy }: {
         <section className="lp-final lp-wrap">
           <h2>Your next application goes here.</h2>
           <div className="lp-actions lp-actions-center">
-            <SignUpButton busy={busy} onClick={onSignIn} label="Sign up free with Google" />
+            {account ? (
+              <button type="button" className="lp-google lp-open" onClick={onOpen}>
+                Open my tracker
+              </button>
+            ) : (
+              <SignUpButton busy={busy} onClick={onSignIn} label="Sign up free with Google" />
+            )}
             <button type="button" className="link-btn" onClick={onDemo}>
               Or look around with sample data
             </button>
