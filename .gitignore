@@ -10,3 +10,4 @@ PLAN.md
 
 # Supabase CLI cache
 supabase/.temp/
+*.tsbuildinfo
