@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { daysBetween, formatShort, todayISO } from '../lib/dates';
+import type { Profile } from '../lib/google';
 
 export type Tone = 'ok' | 'wait' | 'reply' | 'bad' | 'muted' | 'todo';
 
@@ -100,4 +101,15 @@ export function hostOf(url: string): string {
   } catch {
     return url;
   }
+}
+
+export function Avatar({ profile, size = 28 }: { profile: Profile; size?: number }) {
+  const initial = (profile.name || profile.email).trim().charAt(0).toUpperCase();
+  return profile.picture ? (
+    <img className="avatar" src={profile.picture} alt="" width={size} height={size} referrerPolicy="no-referrer" />
+  ) : (
+    <span className="avatar avatar-letter" style={{ width: size, height: size }} aria-hidden>
+      {initial}
+    </span>
+  );
 }

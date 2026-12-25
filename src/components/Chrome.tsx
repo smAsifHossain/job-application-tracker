@@ -4,6 +4,8 @@ import { LISTS } from '../lib/schema';
 import type { Job, ListKind } from '../lib/types';
 import { countBy, type Filters } from '../lib/view';
 import { CloseIcon, PlusIcon, RefreshIcon, SearchIcon, SettingsIcon } from './icons';
+import { Avatar } from './ui';
+import type { Profile } from '../lib/google';
 
 // ---------- Top bar ----------
 
@@ -17,6 +19,7 @@ export function TopBar(props: {
   onRefresh: () => void;
   onNew: () => void;
   onSettings: () => void;
+  profile: Profile | null;
 }) {
   const [, tick] = useState(0);
   useEffect(() => {
@@ -39,9 +42,21 @@ export function TopBar(props: {
               {props.syncing ? 'Syncing…' : props.lastSync ? `Synced ${relativeTime(props.lastSync)}` : 'Not synced'}
             </span>
           </button>
-          <button type="button" className="btn btn-icon" onClick={props.onSettings} aria-label="Settings" title="Settings">
-            <SettingsIcon />
-          </button>
+          {props.profile ? (
+            <button
+              type="button"
+              className="account-btn"
+              onClick={props.onSettings}
+              aria-label={`Account: ${props.profile.email}`}
+              title={props.profile.email}
+            >
+              <Avatar profile={props.profile} size={28} />
+            </button>
+          ) : (
+            <button type="button" className="btn btn-icon" onClick={props.onSettings} aria-label="Settings" title="Settings">
+              <SettingsIcon />
+            </button>
+          )}
           <button type="button" className="btn btn-primary" onClick={props.onNew} title="New (N)">
             <PlusIcon />
             <span className="hide-narrow">New</span>

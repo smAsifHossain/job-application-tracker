@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f5f3ee" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>Privacy · Job Ledger</title>
+    <style>
+      :root {
+        --paper: #f5f3ee;
+        --ink: #1c1b18;
+        --ink-2: #57544d;
+        --rule: #dcd7cc;
+        --accent: #1f5c4a;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font: 15px/1.65 'IBM Plex Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      main {
+        width: min(680px, 100%);
+        margin: 0 auto;
+        padding: 40px clamp(16px, 4vw, 32px) 80px;
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 600;
+        color: var(--ink);
+        text-decoration: none;
+      }
+      .brand span {
+        width: 18px;
+        height: 18px;
+        background: var(--accent);
+      }
+      h1 {
+        margin: 36px 0 4px;
+        font-size: 28px;
+        letter-spacing: -0.02em;
+        line-height: 1.2;
+      }
+      h2 {
+        margin: 32px 0 6px;
+        padding-top: 16px;
+        border-top: 1px solid var(--ink);
+        font-size: 16px;
+      }
+      p,
+      li {
+        color: var(--ink-2);
+      }
+      a {
+        color: var(--accent);
+      }
+      code {
+        font-family: 'IBM Plex Mono', ui-monospace, monospace;
+        font-size: 13px;
+      }
+      .date {
+        margin: 0;
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <a class="brand" href="./"><span aria-hidden="true"></span>Job Ledger</a>
+      <h1>Privacy</h1>
+      <p class="date">Last updated December 24, 2026</p>
+
+      <p>
+        Job Ledger is a free, open-source web app for tracking job applications. It runs entirely in your browser. Your
+        applications are stored in a Google Sheet in your own Google Drive. Job Ledger has no server and no database, and its
+        developer never receives or sees your data.
+      </p>
+
+      <h2>What Job Ledger can access</h2>
+      <p>When you sign in with Google, you are asked to allow:</p>
+      <ul>
+        <li>
+          <strong>Your name, email address and profile picture</strong>, to show which account is signed in.
+        </li>
+        <li>
+          <strong>Only the Google Drive files you use with Job Ledger</strong> (<code>drive.file</code>): the tracker sheet the app
+          creates for you, or a sheet you pick yourself. The app cannot see any other file in your Drive.
+        </li>
+        <li>
+          <strong>Its own settings file in your Drive</strong> (<code>drive.appdata</code>): a small hidden file that remembers
+          which sheet is your tracker, so you get the same tracker on every device. It holds only that sheet’s ID and name.
+        </li>
+      </ul>
+
+      <h2>How your data is used</h2>
+      <p>
+        Job Ledger uses this access only to show, add, change and delete the applications in your tracker sheet, at your request.
+        Your data moves directly between your browser and Google. It is not sold, shared, used for advertising, or used to train
+        AI models. Job Ledger does not use analytics or tracking cookies.
+      </p>
+      <p>
+        Job Ledger’s use of information received from Google APIs adheres to the
+        <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noreferrer"
+          >Google API Services User Data Policy</a
+        >, including the Limited Use requirements.
+      </p>
+
+      <h2>What is kept in your browser</h2>
+      <p>
+        To keep you signed in between visits, your browser stores a Google access token that expires after about an hour, your
+        name, email and picture, the ID of your tracker sheet, and some display choices. If you try the sample data, it is kept
+        in your browser only. Signing out removes the token, your profile and the sheet ID from the browser.
+      </p>
+
+      <h2>Removing access and deleting your data</h2>
+      <ul>
+        <li>
+          Remove Job Ledger’s access at any time on your
+          <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">Google Account’s third-party connections page</a>.
+        </li>
+        <li>Your tracker is an ordinary Google Sheet: you can download it or delete it from Google Drive.</li>
+        <li>
+          To delete the hidden settings file, open Google Drive, go to Settings, then Manage apps, find Job Ledger and choose
+          Delete hidden app data.
+        </li>
+      </ul>
+
+      <h2>Contact</h2>
+      <p>
+        Questions or problems: open an issue on
+        <a href="https://github.com/smAsifHossain/job-application-tracker/issues" target="_blank" rel="noreferrer">GitHub</a>.
+        If this policy changes, the new version will be posted on this page with a new date.
+      </p>
+    </main>
+  </body>
+</html>

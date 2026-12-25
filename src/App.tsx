@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Dialog, Summary, Toasts, Toolbar, TopBar, type Toast } from './components/Chrome';
 import { JobPanel, type PanelState } from './components/JobPanel';
 import { JobTable } from './components/JobTable';
-import { SettingsDialog, Setup, SignIn } from './components/Setup';
-import { loadConfig, saveConfig, type AppConfig } from './lib/config';
+import { AccountDialog, ChooseSheet, SignIn, Welcome } from './components/Setup';
+import { createTrackerSheet, ensureTrackerTabs, loadUserSheet, pickSpreadsheet, saveUserSheet } from './lib/account';
+import { cacheSheet, loadCachedSheet, loadConfig, saveConfig, type AppConfig, type SheetRef } from './lib/config';
 import { todayISO } from './lib/dates';
 import { jobKey } from './lib/derive';
 import { DemoStore } from './lib/demoStore';
-import { AuthError, hasValidToken, preloadGoogle, signIn, signOut } from './lib/google';
+import { AuthError, getStoredProfile, hasValidToken, preloadGoogle, signIn, signOut, type Profile } from './lib/google';
 import { HEADERS, LISTS, listDef } from './lib/schema';
 import { SheetsStore } from './lib/sheetsStore';
 import { ConflictError, draftOf, type DataStore, type Job, type JobDraft, type ListKind } from './lib/types';
@@ -34,12 +35,20 @@ export default function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [needsReauth, setNeedsReauth] = useState(false);
+  const [profile, setProfile] = useState<Profile | null>(getStoredProfile);
+
+  // The signed-in user's tracker sheet: cached here, remembered in their Drive.
+  const [sheet, setSheet] = useState<SheetRef | null>(loadCachedSheet);
+  const [sheetLookup, setSheetLookup] = useState<'idle' | 'loading' | 'none'>('idle');
+  const [sheetBusy, setSheetBusy] = useState<'create' | 'pick' | null>(null);
+  const [sheetError, setSheetError] = useState<string | null>(null);
+  const lookedUp = useRef(false);
 
   const store = useMemo<DataStore | null>(() => {
     if (config.mode === 'demo') return new DemoStore();
-    if (config.mode === 'sheets' && config.spreadsheetId) return new SheetsStore(config.spreadsheetId);
+    if (config.mode === 'sheets' && sheet) return new SheetsStore(sheet.id);
     return null;
-  }, [config.mode, config.spreadsheetId]);
+  }, [config.mode, sheet?.id]);
 
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -58,7 +67,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [pendingKeys, setPendingKeys] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState<Confirm | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   const searchRef = useRef<HTMLInputElement>(null);
@@ -143,6 +152,37 @@ export default function App() {
   useEffect(() => {
     if (config.mode !== 'demo') void preloadGoogle();
   }, [config.mode]);
+
+  // After sign-in, find which sheet is this person's (once per session, so other devices' changes are picked up).
+  useEffect(() => {
+    if (config.mode !== 'sheets' || !authed || lookedUp.current) return;
+    lookedUp.current = true;
+    const cached = loadCachedSheet();
+    if (!cached) setSheetLookup('loading');
+    loadUserSheet()
+      .then((found) => {
+        if (found) {
+          if (found.id !== cached?.id) {
+            cacheSheet(found);
+            setSheet(found);
+          }
+          setSheetLookup('idle');
+        } else if (cached) {
+          setSheetLookup('idle');
+          void saveUserSheet(cached).catch(() => {});
+        } else {
+          setSheetLookup('none');
+        }
+      })
+      .catch((e) => {
+        lookedUp.current = false;
+        if (e instanceof AuthError) setAuthed(false);
+        else if (!cached) {
+          setSheetError(e instanceof Error ? e.message : String(e));
+          setSheetLookup('none');
+        }
+      });
+  }, [config.mode, authed]);
 
   /** Run a write, then reload from the source so formulas and IDs are fresh. */
   const mutate = useCallback(
@@ -327,19 +367,43 @@ export default function App() {
     });
   }
 
-  async function doSignIn(clientId = config.clientId) {
+  async function doSignIn() {
     setAuthBusy(true);
     setAuthError(null);
     try {
-      await signIn(clientId);
+      const p = await signIn(config.clientId);
+      if (p.email !== profile?.email) {
+        // A different account: forget the previous person's sheet and view.
+        lookedUp.current = false;
+        setSheet(loadCachedSheet());
+        setJobs(null);
+      }
+      setProfile(p);
+      setAccountOpen(false);
+      if (config.mode !== 'sheets') applyConfig({ ...config, mode: 'sheets' });
       setAuthed(true);
       setNeedsReauth(false);
       if (jobs) void refresh({ silent: true });
     } catch (e) {
-      setAuthError(e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : String(e);
+      setAuthError(msg);
+      if (config.mode === 'demo') toast(msg, 'error');
     } finally {
       setAuthBusy(false);
     }
+  }
+
+  function doSignOut() {
+    signOut();
+    lookedUp.current = false;
+    setAuthed(false);
+    setProfile(null);
+    setSheet(null);
+    setSheetLookup('idle');
+    setSheetError(null);
+    setJobs(null);
+    setAccountOpen(false);
+    applyConfig({ ...config, mode: null });
   }
 
   function applyConfig(c: AppConfig) {
@@ -347,12 +411,59 @@ export default function App() {
     setConfig(c);
   }
 
+  async function adoptSheet(s: SheetRef) {
+    await saveUserSheet(s);
+    cacheSheet(s);
+    setSheetLookup('idle');
+    setAccountOpen(false);
+    setSheet(s);
+  }
+
+  function sheetFailed(e: unknown) {
+    if (e instanceof AuthError) {
+      setAuthed(false);
+      return;
+    }
+    if (jobs) handleError(e);
+    else setSheetError(e instanceof Error ? e.message : String(e));
+  }
+
+  async function doCreateSheet() {
+    setSheetBusy('create');
+    setSheetError(null);
+    try {
+      const s = await createTrackerSheet();
+      await adoptSheet(s);
+      toast(`Created “${s.title}” in your Google Drive.`);
+    } catch (e) {
+      sheetFailed(e);
+    } finally {
+      setSheetBusy(null);
+    }
+  }
+
+  async function doPickSheet() {
+    setSheetBusy('pick');
+    setSheetError(null);
+    try {
+      const picked = await pickSpreadsheet();
+      if (!picked) return;
+      const { title, added } = await ensureTrackerTabs(picked.id);
+      await adoptSheet({ id: picked.id, title });
+      toast(added.length ? `Using “${title}”. Added the ${added.join(', ')} tab${added.length > 1 ? 's' : ''}.` : `Using “${title}”.`);
+    } catch (e) {
+      sheetFailed(e);
+    } finally {
+      setSheetBusy(null);
+    }
+  }
+
   // ---------- keyboard ----------
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (confirm || settingsOpen) return;
+      if (confirm || accountOpen) return;
       const t = e.target as HTMLElement;
       const typing = t.closest('input, textarea, select, [contenteditable="true"]');
       if (e.key === 'Escape') {
@@ -380,53 +491,66 @@ export default function App() {
 
   // ---------- screens ----------
 
-  const settings = settingsOpen && (
-    <SettingsDialog
-      config={config}
-      onClose={() => setSettingsOpen(false)}
-      onSave={(c) => {
-        setSettingsOpen(false);
-        applyConfig(c);
-      }}
-      onSignOut={() => {
-        signOut();
-        setAuthed(false);
-        setSettingsOpen(false);
-      }}
+  const settings = accountOpen && (
+    <AccountDialog
+      demo={config.mode === 'demo'}
+      profile={profile}
+      sheet={sheet}
+      onClose={() => setAccountOpen(false)}
+      onSignOut={doSignOut}
+      onPick={() => void doPickSheet()}
+      onCreate={() => void doCreateSheet()}
       onDemo={() => {
-        setSettingsOpen(false);
+        setAccountOpen(false);
         applyConfig({ ...config, mode: 'demo' });
+      }}
+      onUseGoogle={() => {
+        if (authed) {
+          setAccountOpen(false);
+          applyConfig({ ...config, mode: 'sheets' });
+        } else void doSignIn();
       }}
       onResetDemo={() => {
         DemoStore.reset();
-        setSettingsOpen(false);
+        setAccountOpen(false);
         void refresh();
         toast('Sample data reset.');
       }}
     />
   );
 
-  if (!config.mode || (config.mode === 'sheets' && (!config.spreadsheetId || !config.clientId))) {
+  if (!config.mode) {
     return (
-      <Setup
-        initial={config}
-        busy={authBusy}
-        error={authError}
-        onConnect={(c) => {
-          applyConfig({ ...c, mode: 'sheets' });
-          void doSignIn(c.clientId);
-        }}
-        onDemo={() => applyConfig({ ...config, mode: 'demo' })}
-      />
+      <Welcome busy={authBusy} error={authError} onSignIn={() => void doSignIn()} onDemo={() => applyConfig({ ...config, mode: 'demo' })} />
     );
   }
 
   if (config.mode === 'sheets' && !authed) {
+    return <SignIn profile={profile} busy={authBusy} error={authError} onSignIn={() => void doSignIn()} onSwitch={doSignOut} />;
+  }
+
+  if (config.mode === 'sheets' && !sheet) {
+    if (sheetLookup !== 'none') {
+      return (
+        <main className="setup">
+          <div className="setup-card">
+            <p className="loading">
+              <span className="loading-bar" />
+              Finding your tracker…
+            </p>
+          </div>
+        </main>
+      );
+    }
     return (
-      <>
-        <SignIn busy={authBusy} error={authError} onSignIn={() => void doSignIn()} onSettings={() => setSettingsOpen(true)} />
-        {settings}
-      </>
+      <ChooseSheet
+        profile={profile}
+        busy={sheetBusy}
+        error={sheetError}
+        onCreate={() => void doCreateSheet()}
+        onPick={() => void doPickSheet()}
+        onSignOut={doSignOut}
+      />
     );
   }
 
@@ -442,8 +566,13 @@ export default function App() {
                 <button type="button" className="btn btn-primary" onClick={() => void refresh()}>
                   Try again
                 </button>
-                <button type="button" className="btn" onClick={() => setSettingsOpen(true)}>
-                  Settings
+                {config.mode === 'sheets' && (
+                  <button type="button" className="btn" onClick={() => void doPickSheet()} disabled={!!sheetBusy}>
+                    Choose another sheet
+                  </button>
+                )}
+                <button type="button" className="btn btn-ghost" onClick={() => setAccountOpen(true)}>
+                  Account
                 </button>
               </div>
             </>
@@ -486,7 +615,8 @@ export default function App() {
         demo={config.mode === 'demo'}
         onRefresh={() => void refresh()}
         onNew={openNew}
-        onSettings={() => setSettingsOpen(true)}
+        onSettings={() => setAccountOpen(true)}
+        profile={config.mode === 'sheets' ? profile : null}
       />
       {needsReauth && (
         <div className="banner">
