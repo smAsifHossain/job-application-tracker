@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { formatShort, idDatePart, toISO } from '../lib/dates';
 import { computeDerived } from '../lib/derive';
 import '../landing.css';
@@ -7,6 +7,68 @@ import { actionClass, Dot, toneOf } from './ui';
 
 const PRIVACY = './privacy.html';
 const SOURCE = 'https://github.com/smAsifHossain/job-application-tracker';
+
+const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+/** Stagger index for a revealed item. */
+const d = (i: number) => ({ '--d': i }) as CSSProperties;
+
+/** Counts up from 0 the first time it scrolls into view. */
+function CountUp({ to }: { to: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [n, setN] = useState(() => (reducedMotion() ? to : 0));
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || reducedMotion() || !('IntersectionObserver' in window)) {
+      setN(to);
+      return;
+    }
+    let raf = 0;
+    const io = new IntersectionObserver(
+      ([e]) => {
+        if (!e.isIntersecting) return;
+        io.disconnect();
+        const t0 = performance.now();
+        const tick = (t: number) => {
+          const p = Math.min(1, (t - t0) / 1000);
+          setN(Math.round(to * (1 - Math.pow(1 - p, 3))));
+          if (p < 1) raf = requestAnimationFrame(tick);
+        };
+        raf = requestAnimationFrame(tick);
+      },
+      { threshold: 0.6 },
+    );
+    io.observe(el);
+    return () => {
+      io.disconnect();
+      cancelAnimationFrame(raf);
+    };
+  }, [to]);
+  return (
+    <span ref={ref} className="lp-fact-num mono">
+      {n}
+    </span>
+  );
+}
+
+/** The preview's top application moves through these, to show an edit syncing. */
+const CYCLE = ['Applied', 'Follow-up sent', 'Interviewing', 'Offer'];
+
+function useLiveStep() {
+  const [step, setStep] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+  useEffect(() => {
+    if (reducedMotion()) return;
+    const t = setInterval(() => setStep((s) => s + 1), 3400);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    if (!step) return;
+    setSyncing(true);
+    const t = setTimeout(() => setSyncing(false), 900);
+    return () => clearTimeout(t);
+  }, [step]);
+  return { step, syncing };
+}
 
 interface SampleRow {
   id: string;
@@ -55,7 +117,17 @@ function PrimaryCta({ account, onSignUp, onOpen, label = 'Create a free account'
 
 /** The sheet and the app, showing the same rows. */
 function Preview() {
-  const rows = useSampleRows();
+  const base = useSampleRows();
+  const { step, syncing } = useLiveStep();
+  // Odd steps are edits made in the app (it changes first); even ones are made in the sheet.
+  const fromApp = step % 2 === 1;
+  const rows = useMemo(() => {
+    if (!step) return base;
+    const [first, ...rest] = base;
+    const status = CYCLE[step % CYCLE.length];
+    return [{ ...first, status, ...computeDerived(status, first.appliedOn, first.role) }, ...rest];
+  }, [base, step]);
+  const live = (first: boolean) => (step ? (first ? 'lp-live' : 'lp-live lp-late') : '');
   const cols = ['A', 'B', 'C', 'D', 'E', 'F'];
   return (
     <div className="lp-visual" aria-label="Preview: the same applications in Google Sheets and in Job Ledger" role="img">
@@ -84,7 +156,13 @@ function Preview() {
               <span className="lp-cell mono">{r.id}</span>
               <span className="lp-cell">{r.employer}</span>
               <span className="lp-cell">{r.role}</span>
-              <span className="lp-cell">{r.status}</span>
+              {i === 0 ? (
+                <span key={step} className={`lp-cell ${live(!fromApp)}`}>
+                  {r.status}
+                </span>
+              ) : (
+                <span className="lp-cell">{r.status}</span>
+              )}
               <span className="lp-cell mono lp-x">{formatShort(r.appliedOn)}</span>
               <span className="lp-cell mono lp-x">{r.followUpDue ? formatShort(r.followUpDue) : ''}</span>
             </div>
@@ -100,7 +178,7 @@ function Preview() {
           </span>
           <span className="lp-app-sync">
             <span className="lp-pulse" />
-            Synced just now
+            {syncing ? 'Syncing…' : 'Synced just now'}
           </span>
         </div>
         <div className="lp-app-tabs">
@@ -122,7 +200,7 @@ function Preview() {
                 <span className="lp-app-emp">{r.employer}</span>
               </div>
               <div className="lp-app-side">
-                <span className="lp-app-status">
+                <span key={i === 0 ? step : undefined} className={i === 0 ? `lp-app-status ${live(fromApp)}` : 'lp-app-status'}>
                   <Dot tone={toneOf(r.status)} />
                   {r.status}
                 </span>
@@ -150,12 +228,12 @@ const FEATURES: { title: string; text: string }[] = [
     text: 'Industry and academic postings each get their own list. When you apply, Mark as applied copies the job into Applied with today’s date and a new Job ID.',
   },
   {
-    title: 'Find anything as you type',
-    text: 'Search by employer, role, contact or notes, or show only the follow-ups that are due.',
+    title: 'A dashboard of your whole job hunt',
+    text: 'See how many you’ve applied to, followed up on, heard back from and interviewed for, plus a GitHub-style grid of the days you applied.',
   },
   {
     title: 'Made for a phone, too',
-    text: 'On a small screen the table turns into a list, and an application opens full screen. Updating a status after an interview takes two taps.',
+    text: 'On a small screen the table turns into a list you can filter by employer, role or status. Updating a status after an interview takes two taps.',
   },
   {
     title: 'Your sheet stays an ordinary sheet',
@@ -171,8 +249,26 @@ export function Landing({ account, onSignUp, onLogIn, onOpen, onDemo }: {
   onOpen: () => void;
   onDemo: () => void;
 }) {
+  const root = useRef<HTMLDivElement>(null);
+  const [anim] = useState(() => typeof window !== 'undefined' && 'IntersectionObserver' in window && !reducedMotion());
+  useEffect(() => {
+    if (!anim || !root.current) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          e.target.classList.add('is-in');
+          io.unobserve(e.target);
+        }
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -40px 0px' },
+    );
+    root.current.querySelectorAll('[data-reveal]').forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [anim]);
+
   return (
-    <div className="lp">
+    <div className={anim ? 'lp lp-anim' : 'lp'} ref={root}>
       <header className="lp-nav">
         <div className="lp-wrap lp-nav-row">
           <a className="brand" href="./" aria-label="Job Ledger home">
@@ -211,11 +307,12 @@ export function Landing({ account, onSignUp, onLogIn, onOpen, onDemo }: {
           <div className="lp-hero-copy">
             <p className="lp-kicker mono">Free job application tracker</p>
             <h1 className="lp-title">
-              Track your job search in <em>a sheet you own.</em>
+              Turn your Google Sheet into <em>a job application tracker.</em>
             </h1>
             <p className="lp-lead">
-              Job Ledger keeps your applications in a Google Sheet in your own Drive. Add a job on your phone and it’s in the sheet.
-              Change the sheet on your laptop and the app catches up within 30 seconds.
+              Connect the sheet you already keep, or a blank one, and Job Ledger turns it into an app with follow-up reminders, a
+              dashboard of every application, and a layout that works on your phone. Your data stays in the sheet, and changes go both
+              ways within 30 seconds.
             </p>
             <div className="lp-actions">
               <PrimaryCta account={account} onSignUp={onSignUp} onOpen={onOpen} />
@@ -234,23 +331,23 @@ export function Landing({ account, onSignUp, onLogIn, onOpen, onDemo }: {
 
         <section className="lp-facts" aria-label="At a glance">
           <div className="lp-wrap lp-facts-row">
-            <div>
-              <span className="lp-fact-num mono">7</span>
+            <div data-reveal style={d(0)}>
+              <CountUp to={7} />
               <span className="lp-fact-unit">workdays</span>
               <p>after you apply, your follow-up date comes up</p>
             </div>
-            <div>
-              <span className="lp-fact-num mono">30</span>
+            <div data-reveal style={d(1)}>
+              <CountUp to={30} />
               <span className="lp-fact-unit">seconds</span>
               <p>for an edit in the sheet to reach the app</p>
             </div>
-            <div>
-              <span className="lp-fact-num mono">3</span>
+            <div data-reveal style={d(2)}>
+              <CountUp to={3} />
               <span className="lp-fact-unit">lists</span>
               <p>Applied, plus to-apply lists for industry and academia</p>
             </div>
-            <div>
-              <span className="lp-fact-num mono">1</span>
+            <div data-reveal style={d(3)}>
+              <CountUp to={1} />
               <span className="lp-fact-unit">sheet</span>
               <p>that you own, holding all of it</p>
             </div>
@@ -258,17 +355,17 @@ export function Landing({ account, onSignUp, onLogIn, onOpen, onDemo }: {
         </section>
 
         <section id="how" className="lp-section lp-wrap">
-          <div className="lp-section-head">
+          <div className="lp-section-head" data-reveal>
             <p className="lp-kicker mono">How it works</p>
             <h2>Ready in about a minute.</h2>
           </div>
           <ol className="lp-steps">
-            <li>
+            <li data-reveal style={d(0)}>
               <span className="lp-step-num mono">01</span>
               <h3>Create an account</h3>
               <p>Pick a username and a password. No email, no card, no trial.</p>
             </li>
-            <li>
+            <li data-reveal style={d(1)}>
               <span className="lp-step-num mono">02</span>
               <h3>Connect your sheet</h3>
               <p>
@@ -276,22 +373,22 @@ export function Landing({ account, onSignUp, onLogIn, onOpen, onDemo }: {
                 Explore and Explore-academia tabs if they’re missing.
               </p>
             </li>
-            <li>
+            <li data-reveal style={d(2)}>
               <span className="lp-step-num mono">03</span>
-              <h3>Track from anywhere</h3>
-              <p>Log in on your phone or your laptop and the same tracker opens.</p>
+              <h3>Use it like an app</h3>
+              <p>Log in on your phone or your laptop and your sheet opens as a tracker, with a dashboard on top.</p>
             </li>
           </ol>
         </section>
 
         <section id="features" className="lp-section lp-wrap">
-          <div className="lp-section-head">
+          <div className="lp-section-head" data-reveal>
             <p className="lp-kicker mono">Features</p>
             <h2>What it does for you.</h2>
           </div>
           <dl className="lp-features">
-            {FEATURES.map((f) => (
-              <div key={f.title}>
+            {FEATURES.map((f, i) => (
+              <div key={f.title} data-reveal style={d(i % 2)}>
                 <dt>{f.title}</dt>
                 <dd>{f.text}</dd>
               </div>
@@ -301,7 +398,7 @@ export function Landing({ account, onSignUp, onLogIn, onOpen, onDemo }: {
 
         <section id="privacy" className="lp-privacy">
           <div className="lp-wrap lp-privacy-row">
-            <div>
+            <div data-reveal>
               <p className="lp-kicker mono">Privacy</p>
               <h2>Your applications stay in your sheet.</h2>
               <p>
@@ -315,7 +412,7 @@ export function Landing({ account, onSignUp, onLogIn, onOpen, onDemo }: {
                 </a>
               </p>
             </div>
-            <div className="lp-perms">
+            <div className="lp-perms" data-reveal style={d(1)}>
               <p className="lp-perms-title">What Job Ledger can reach:</p>
               <ul>
                 <li>the one sheet you share with it, to show and save your applications</li>
@@ -327,8 +424,8 @@ export function Landing({ account, onSignUp, onLogIn, onOpen, onDemo }: {
         </section>
 
         <section className="lp-final lp-wrap">
-          <h2>Your next application goes here.</h2>
-          <div className="lp-actions lp-actions-center">
+          <h2 data-reveal>Your next application goes here.</h2>
+          <div className="lp-actions lp-actions-center" data-reveal style={d(1)}>
             <PrimaryCta account={account} onSignUp={onSignUp} onOpen={onOpen} label="Create your free account" />
             <button type="button" className="link-btn" onClick={onDemo}>
               Or look around with sample data

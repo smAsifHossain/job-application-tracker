@@ -658,8 +658,228 @@
   }
 }
 
+/* ---------- motion ---------- */
+
+:root {
+  --lp-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@keyframes lp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes lp-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-28px) rotate(-1.2deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes lp-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(40px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes lp-float {
+  0%,
+  100% {
+    transform: none;
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+@keyframes lp-mark {
+  from {
+    background-size: 0% 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+@keyframes lp-flash-cell {
+  0%,
+  25% {
+    background: #f6df98;
+  }
+  100% {
+    background: var(--selected);
+  }
+}
+@keyframes lp-flash-pill {
+  0%,
+  25% {
+    background: #f6df98;
+    box-shadow: 0 0 0 4px #f6df98;
+  }
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 4px transparent;
+  }
+}
+@keyframes lp-line {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* Hero: the copy rises in line by line, the sheet slides in, the app lands on top and floats. */
+.lp-hero-copy > * {
+  animation: lp-rise 0.8s var(--lp-ease) both;
+}
+.lp-hero-copy > :nth-child(2) {
+  animation-delay: 0.08s;
+}
+.lp-hero-copy > :nth-child(3) {
+  animation-delay: 0.18s;
+}
+.lp-hero-copy > :nth-child(4) {
+  animation-delay: 0.28s;
+}
+.lp-hero-copy > :nth-child(5) {
+  animation-delay: 0.36s;
+}
+.lp-title em {
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  animation: lp-mark 0.9s 0.7s var(--lp-ease) both;
+}
+.lp-sheet {
+  animation: lp-in-left 1s 0.2s var(--lp-ease) both;
+}
+.lp-app {
+  animation:
+    lp-in-up 1s 0.5s var(--lp-ease) both,
+    lp-float 7s 1.6s ease-in-out infinite;
+}
+
+/* The status edit travelling between the sheet and the app. */
+.lp-row.is-hot > .lp-cell.lp-live {
+  animation: lp-flash-cell 1.6s ease-out both;
+}
+.lp-app-status.lp-live {
+  border-radius: 3px;
+  animation: lp-flash-pill 1.6s ease-out both;
+}
+.lp-live.lp-late {
+  animation-delay: 0.75s;
+}
+.lp-row > .lp-cell {
+  transition: background 0.2s;
+}
+.lp-sheet .lp-row:not(.is-hot):hover > .lp-cell {
+  background: #f3f6f4;
+}
+
+/* Sections rise into view as you scroll, a little apart. */
+.lp-anim [data-reveal] {
+  opacity: 0;
+  transform: translateY(26px);
+  transition:
+    opacity 0.8s var(--lp-ease),
+    transform 0.8s var(--lp-ease);
+  transition-delay: calc(var(--d, 0) * 110ms);
+}
+.lp-anim [data-reveal].is-in {
+  opacity: 1;
+  transform: none;
+}
+.lp-anim .lp-steps li {
+  position: relative;
+  border-top-color: transparent;
+}
+.lp-anim .lp-steps li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 1px;
+  background: var(--ink);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.lp-anim .lp-steps li.is-in::before {
+  animation: lp-line 0.9s calc(var(--d, 0) * 110ms + 0.15s) var(--lp-ease) both;
+}
+
+/* Hover: small lifts and shifts, using translate so they don't fight the reveal transform. */
+.lp-cta {
+  transition:
+    background 0.15s,
+    translate 0.2s var(--lp-ease),
+    box-shadow 0.2s;
+}
+.lp-cta:hover {
+  translate: 0 -2px;
+  box-shadow: 0 10px 22px -12px rgba(31, 92, 74, 0.7);
+}
+.lp-cta:active {
+  translate: 0;
+}
+.lp-features > div {
+  transition:
+    border-color 0.25s,
+    translate 0.25s var(--lp-ease);
+}
+.lp-features > div:hover {
+  border-top-color: var(--accent);
+  translate: 0 -3px;
+}
+.lp-step-num {
+  transition: translate 0.25s var(--lp-ease);
+}
+.lp-steps li:hover .lp-step-num {
+  translate: 6px 0;
+}
+.lp-fact-num {
+  transition: color 0.2s;
+}
+.lp-facts-row > div:hover .lp-fact-num {
+  color: var(--accent);
+}
+.lp-perms li {
+  transition: translate 0.2s var(--lp-ease);
+}
+.lp-perms li:hover {
+  translate: 4px 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .lp-pulse {
-    animation: none;
+  .lp-pulse,
+  .lp-hero-copy > *,
+  .lp-title em,
+  .lp-sheet,
+  .lp-app,
+  .lp-live,
+  .lp-anim .lp-steps li.is-in::before {
+    animation: none !important;
+  }
+  .lp-anim [data-reveal] {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .lp-cta:hover,
+  .lp-features > div:hover,
+  .lp-steps li:hover .lp-step-num,
+  .lp-perms li:hover {
+    translate: none;
   }
 }
