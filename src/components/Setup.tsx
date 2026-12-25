@@ -30,42 +30,6 @@ function GoogleButton({ busy, onClick, children }: { busy: boolean; onClick: () 
   );
 }
 
-/** First screen. Signing in for the first time is the registration. */
-export function Welcome({ onSignIn, onDemo, error, busy }: {
-  onSignIn: () => void;
-  onDemo: () => void;
-  error: string | null;
-  busy: boolean;
-}) {
-  return (
-    <Card>
-      <h1 className="setup-title">Track every job application in one place.</h1>
-      <p className="muted">
-        Create a free account with your Google account. Job Ledger sets up a tracker sheet in your own Google Drive, and the app and
-        the sheet stay in step: change either one and the other follows.
-      </p>
-      <ul className="setup-points">
-        <li>Your data lives in your Drive. There is no Job Ledger server.</li>
-        <li>The app can only open sheets it created or that you choose.</li>
-        <li>Works on your phone and your laptop.</li>
-      </ul>
-      {error && <p className="field-error">{error}</p>}
-      <GoogleButton busy={busy} onClick={onSignIn}>
-        Sign up or sign in with Google
-      </GoogleButton>
-      <div className="setup-alt">
-        <span className="muted">Just looking?</span>
-        <button type="button" className="link-btn" onClick={onDemo}>
-          Try it with sample data
-        </button>
-        <span className="setup-alt-end">
-          <a href={PRIVACY}>Privacy</a>
-        </span>
-      </div>
-    </Card>
-  );
-}
-
 /** Returning user whose Google session ended (tokens last about an hour). */
 export function SignIn({ profile, onSignIn, onSwitch, error, busy }: {
   profile: Profile | null;

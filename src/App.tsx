@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Dialog, Summary, Toasts, Toolbar, TopBar, type Toast } from './components/Chrome';
 import { JobPanel, type PanelState } from './components/JobPanel';
 import { JobTable } from './components/JobTable';
-import { AccountDialog, ChooseSheet, SignIn, Welcome } from './components/Setup';
+import { Landing } from './components/Landing';
+import { AccountDialog, ChooseSheet, SignIn } from './components/Setup';
 import { createTrackerSheet, ensureTrackerTabs, loadUserSheet, pickSpreadsheet, saveUserSheet } from './lib/account';
 import { cacheSheet, loadCachedSheet, loadConfig, saveConfig, type AppConfig, type SheetRef } from './lib/config';
 import { todayISO } from './lib/dates';
@@ -521,7 +522,7 @@ export default function App() {
 
   if (!config.mode) {
     return (
-      <Welcome busy={authBusy} error={authError} onSignIn={() => void doSignIn()} onDemo={() => applyConfig({ ...config, mode: 'demo' })} />
+      <Landing busy={authBusy} error={authError} onSignIn={() => void doSignIn()} onDemo={() => applyConfig({ ...config, mode: 'demo' })} />
     );
   }
 
