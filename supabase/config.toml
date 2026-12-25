@@ -1,0 +1,3 @@
+# Job Ledger uses its own username + password sessions, not Supabase Auth tokens.
+[functions.sheets]
+verify_jwt = false

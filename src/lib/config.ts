@@ -5,19 +5,19 @@ export interface AppConfig {
 }
 
 /**
- * Public identifiers for the Job Ledger backend. None of these are secrets: every browser that
- * opens the app receives them. The Supabase "anon" key only allows what the database rules and
- * the server function allow. Override them with VITE_* variables if you fork this.
+ * Where the Job Ledger server function lives. Neither value is a secret. Override them with
+ * VITE_* variables if you fork this.
  */
 const env = import.meta.env;
 const pick = (v: unknown, fallback: string) => (typeof v === 'string' && v.trim()) || fallback;
-export const SUPABASE = {
-  url: pick(env.VITE_SUPABASE_URL, ''),
-  anonKey: pick(env.VITE_SUPABASE_ANON_KEY, ''),
+/** The Supabase project that runs the server function, e.g. https://abcd.supabase.co */
+const PROJECT_URL = pick(env.VITE_SUPABASE_URL, '').replace(/\/+$/, '');
+export const SERVER = {
+  url: PROJECT_URL ? `${PROJECT_URL}/functions/v1/sheets` : '',
   /** The Google service account each user shares their sheet with. */
   robot: pick(env.VITE_ROBOT_EMAIL, 'job-ledger-robot@job-ledger-518803.iam.gserviceaccount.com'),
 };
-export const backendReady = () => !!SUPABASE.url && !!SUPABASE.anonKey;
+export const backendReady = () => !!SERVER.url;
 
 const KEY = 'jl.config';
 const SHEET_KEY = 'jl.sheet';

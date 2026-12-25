@@ -104,7 +104,7 @@ export function hostOf(url: string): string {
 }
 
 export function Avatar({ profile, size = 28 }: { profile: Profile; size?: number }) {
-  const initial = (profile.name || profile.email).trim().charAt(0).toUpperCase();
+  const initial = (profile.name || profile.username).trim().charAt(0).toUpperCase();
   return profile.picture ? (
     <img className="avatar" src={profile.picture} alt="" width={size} height={size} referrerPolicy="no-referrer" />
   ) : (

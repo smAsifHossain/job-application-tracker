@@ -1,6 +1,6 @@
 # Job Ledger
 
-A job application tracker that uses your own Google Sheet as its database. Sign up with email and a password.
+A job application tracker that uses your own Google Sheet as its database. Sign up with a username and a password.
 
 **Live app:** https://smasifhossain.github.io/job-application-tracker/
 
@@ -15,9 +15,9 @@ A job application tracker that uses your own Google Sheet as its database. Sign 
 
 ## Accounts
 
-Anyone can sign up with an email address and a password.
+Anyone can sign up with a username and a password. No email needed.
 
-1. Click **Sign up free**, enter your name, email and a password (8+ characters).
+1. Click **Sign up free** and pick a username and a password (8+ characters). Your name is optional.
 2. Connect your sheet:
    - Open a sheet: a new blank one (<https://sheets.new>) or the one you already keep.
    - Click **Share** and add Job Ledger's robot address as an **Editor**:
@@ -28,7 +28,9 @@ Anyone can sign up with an email address and a password.
 ## Privacy
 
 - Your applications stay in your Google Sheet. Job Ledger keeps no copy.
-- The server stores your name, email, hashed password, and which sheet is yours.
+- The server stores your username, your name, a salted hash of your password (PBKDF2-SHA256), and which sheet is yours.
+- After 10 wrong passwords in a row, the account locks for 15 minutes.
+- There's no email, so a forgotten password can't be reset by email. You can change your password from the account menu while logged in.
 - The robot account can open only sheets that people share with it, and each account can open only the one sheet it connected. A sheet can belong to only one account.
 - This repository contains only code. Nobody's job data or keys are in it.
 - Full policy: [privacy.html](https://smasifhossain.github.io/job-application-tracker/privacy.html).
@@ -36,25 +38,25 @@ Anyone can sign up with an email address and a password.
 ## How it's built
 
 ```
-Browser (GitHub Pages)  →  Supabase Auth (email + password)
-                        →  Supabase Edge Function "sheets"  →  Google Sheets API, as the robot account
+Browser (GitHub Pages)  →  Supabase Edge Function "sheets"  →  Google Sheets API, as the robot account
+                              (accounts + sessions in Postgres)
 ```
 
-- **Supabase** (free plan) runs the accounts and one small server function, [supabase/functions/sheets/index.ts](supabase/functions/sheets/index.ts). It keeps one table, `trackers` (user → sheet), created automatically on first use.
+- **Supabase** (free plan) runs one small server function, [supabase/functions/sheets/index.ts](supabase/functions/sheets/index.ts), and its Postgres database. The function creates its tables (`job_ledger.users`, `sessions`, `trackers`) on first use, in a schema the public database API doesn't expose.
 - **Google Cloud** project **Job Ledger** has the Sheets API turned on and a service account, `job-ledger-robot`. Its JSON key is stored only as a Supabase secret.
 
 ## Setup (for maintainers)
 
-1. **Supabase project.** Create one at <https://supabase.com> (free). Under **Authentication → Sign In / Providers → Email**, keep Email on and turn **Confirm email** off. Under **Authentication → URL Configuration**, set the Site URL to `https://smasifhossain.github.io/job-application-tracker/` and add it to the Redirect URLs.
+1. **Supabase project.** Create one at <https://supabase.com> (free). No Auth settings are needed: Job Ledger doesn't use Supabase Auth.
 2. **Robot key.** In Google Cloud → IAM & Admin → Service accounts → `job-ledger-robot` → Keys → Add key → JSON. In Supabase → Edge Functions → Secrets, add `GOOGLE_SERVICE_ACCOUNT` and paste the whole JSON file as the value. Then delete the downloaded file.
 3. **Deploy the function:**
    ```powershell
    npx supabase login
-   npx supabase functions deploy sheets --project-ref <your-project-ref>
+   npx supabase functions deploy sheets --no-verify-jwt --project-ref <your-project-ref>
    ```
-4. **Point the site at Supabase.** The project URL and the public anon key go in [src/lib/config.ts](src/lib/config.ts), or in the repository variables `SUPABASE_URL` and `SUPABASE_ANON_KEY`. Both are public by design.
+4. **Point the site at Supabase.** Put the project URL (`https://<ref>.supabase.co`) in [src/lib/config.ts](src/lib/config.ts), or in the repository variable `SUPABASE_URL`. It isn't a secret.
 
-Supabase's built-in email sender only delivers to the project's own team, a few emails an hour. That's why email confirmation is off and "Forgot password?" only works for the team, until you add your own SMTP server under **Authentication → Emails → SMTP Settings**. Free plan projects pause after a week with no visits; open the dashboard to wake one.
+Free plan projects pause after a week with no visits; open the Supabase dashboard to wake one.
 
 ## How the sync works
 

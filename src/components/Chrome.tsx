@@ -66,8 +66,8 @@ export function TopBar(props: {
               type="button"
               className="account-btn"
               onClick={props.onSettings}
-              aria-label={`Account: ${props.profile.email}`}
-              title={props.profile.email}
+              aria-label={`Account: ${props.profile.username}`}
+              title={props.profile.username}
             >
               <Avatar profile={props.profile} size={28} />
             </button>

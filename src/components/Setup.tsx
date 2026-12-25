@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { sheetUrl } from '../lib/account';
-import { logIn, sendPasswordReset, setNewPassword, signUp, type Profile } from '../lib/api';
-import { extractSpreadsheetId, SUPABASE, type SheetRef } from '../lib/config';
+import { changePassword, logIn, signUp, type Profile } from '../lib/api';
+import { extractSpreadsheetId, SERVER, type SheetRef } from '../lib/config';
 import { Dialog } from './Chrome';
 import { ArrowLeftIcon, ExternalIcon } from './icons';
 import { Avatar } from './ui';
@@ -28,155 +28,185 @@ function Card({ children, onHome, wide }: { children: ReactNode; onHome?: () => 
   );
 }
 
-export type AuthMode = 'signup' | 'login' | 'forgot' | 'recovery';
+export type AuthMode = 'signup' | 'login';
 
-/** Sign up, log in, forgotten password, and setting a new one from the reset email. */
-export function AuthScreen({ initial, onHome, onRecovered }: {
-  initial: AuthMode;
-  onHome: () => void;
-  onRecovered: () => void;
+const USERNAME_HINT = 'Letters, numbers, dots, dashes and underscores. 3 to 30 characters.';
+
+function PasswordInput({ value, onChange, autoComplete, label = 'Password' }: {
+  value: string;
+  onChange: (v: string) => void;
+  autoComplete: string;
+  label?: string;
 }) {
+  const [show, setShow] = useState(false);
+  return (
+    <span className="password">
+      <input
+        type={show ? 'text' : 'password'}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        autoComplete={autoComplete}
+        aria-label={label}
+        minLength={8}
+        required
+      />
+      <button type="button" className="password-toggle" onClick={() => setShow((x) => !x)} aria-label={show ? 'Hide password' : 'Show password'}>
+        {show ? 'Hide' : 'Show'}
+      </button>
+    </span>
+  );
+}
+
+/** Sign up or log in with a username and a password. */
+export function AuthScreen({ initial, onHome }: { initial: AuthMode; onHome: () => void }) {
   const [mode, setMode] = useState<AuthMode>(initial);
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const go = (m: AuthMode) => {
     setMode(m);
     setError(null);
-    setNotice(null);
   };
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    setNotice(null);
-    if (mode !== 'forgot' && password.length < 8) {
-      setError('Use a password of at least 8 characters.');
+    if (!username.trim()) {
+      setError('Enter your username.');
+      return;
+    }
+    if (password.length < 8) {
+      setError(mode === 'signup' ? 'Use a password of at least 8 characters.' : 'Wrong username or password.');
       return;
     }
     setBusy(true);
     try {
-      if (mode === 'signup') {
-        const ready = await signUp(name, email.trim(), password);
-        if (!ready) setNotice(`Almost done. We sent a link to ${email.trim()}: open it to confirm your email, then log in.`);
-      } else if (mode === 'login') {
-        await logIn(email.trim(), password);
-      } else if (mode === 'forgot') {
-        await sendPasswordReset(email.trim());
-        setNotice(`If ${email.trim()} has an account, a link to reset the password is on its way. Check your spam folder too.`);
-      } else {
-        await setNewPassword(password);
-        onRecovered();
-      }
+      if (mode === 'signup') await signUp(name, username, password);
+      else await logIn(username, password);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
-    } finally {
       setBusy(false);
     }
   }
 
-  const titles: Record<AuthMode, string> = {
-    signup: 'Create your free account.',
-    login: 'Welcome back.',
-    forgot: 'Reset your password.',
-    recovery: 'Choose a new password.',
-  };
-  const action: Record<AuthMode, [string, string]> = {
-    signup: ['Create account', 'Creating your account…'],
-    login: ['Log in', 'Logging in…'],
-    forgot: ['Send reset link', 'Sending…'],
-    recovery: ['Save new password', 'Saving…'],
-  };
-
   return (
-    <Card onHome={mode === 'recovery' ? undefined : onHome}>
-      <h1 className="setup-title">{titles[mode]}</h1>
+    <Card onHome={onHome}>
+      <h1 className="setup-title">{mode === 'signup' ? 'Create your free account.' : 'Welcome back.'}</h1>
       {mode === 'signup' && <p className="muted">Keep every application and follow-up in your own Google Sheet.</p>}
-      {mode === 'forgot' && <p className="muted">Enter your account’s email and we’ll send you a link to choose a new password.</p>}
 
-      {(mode === 'signup' || mode === 'login') && (
-        <div className="auth-switch" role="tablist" aria-label="Account">
-          <button type="button" role="tab" aria-selected={mode === 'signup'} className={mode === 'signup' ? 'is-active' : ''} onClick={() => go('signup')}>
-            Sign up
-          </button>
-          <button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'is-active' : ''} onClick={() => go('login')}>
-            Log in
-          </button>
-        </div>
-      )}
+      <div className="auth-switch" role="tablist" aria-label="Account">
+        <button type="button" role="tab" aria-selected={mode === 'signup'} className={mode === 'signup' ? 'is-active' : ''} onClick={() => go('signup')}>
+          Sign up
+        </button>
+        <button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'is-active' : ''} onClick={() => go('login')}>
+          Log in
+        </button>
+      </div>
 
       <form className="auth-form" onSubmit={submit} noValidate>
         {mode === 'signup' && (
           <label className="field">
             <span className="field-label">Your name</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required />
+            <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={80} />
           </label>
         )}
-        {mode !== 'recovery' && (
-          <label className="field">
-            <span className="field-label">Email</span>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-              inputMode="email"
-              required
-              autoFocus={mode !== 'signup'}
-            />
-          </label>
-        )}
-        {mode !== 'forgot' && (
-          <label className="field">
-            <span className="field-label field-label-row">
-              {mode === 'recovery' ? 'New password' : 'Password'}
-              {mode === 'login' && (
-                <button type="button" className="link-btn" onClick={() => go('forgot')}>
-                  Forgot password?
-                </button>
-              )}
-            </span>
-            <span className="password">
-              <input
-                type={show ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                minLength={8}
-                required
-              />
-              <button type="button" className="password-toggle" onClick={() => setShow((s) => !s)} aria-label={show ? 'Hide password' : 'Show password'}>
-                {show ? 'Hide' : 'Show'}
-              </button>
-            </span>
-            {mode !== 'login' && <span className="field-hint">At least 8 characters.</span>}
-          </label>
-        )}
+        <label className="field">
+          <span className="field-label">Username</span>
+          <input
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            maxLength={30}
+            required
+            autoFocus={mode === 'login'}
+          />
+          {mode === 'signup' && <span className="field-hint">{USERNAME_HINT}</span>}
+        </label>
+        <label className="field">
+          <span className="field-label">Password</span>
+          <PasswordInput value={password} onChange={setPassword} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
+          {mode === 'signup' && <span className="field-hint">At least 8 characters.</span>}
+        </label>
         {error && <p className="field-error">{error}</p>}
-        {notice && <p className="auth-notice">{notice}</p>}
-        <button type="submit" className="btn btn-primary btn-wide" disabled={busy || (mode === 'signup' && !name.trim())}>
-          {busy ? action[mode][1] : action[mode][0]}
+        <button type="submit" className="btn btn-primary btn-wide" disabled={busy}>
+          {busy ? (mode === 'signup' ? 'Creating your account…' : 'Logging in…') : mode === 'signup' ? 'Create account' : 'Log in'}
         </button>
       </form>
 
-      {mode === 'forgot' && (
-        <div className="setup-alt">
-          <button type="button" className="link-btn" onClick={() => go('login')}>
-            Back to log in
-          </button>
-        </div>
-      )}
-      {mode === 'signup' && (
-        <p className="auth-fine muted">
-          By creating an account you agree to how Job Ledger handles your data, described in the <a href={PRIVACY}>privacy policy</a>.
-        </p>
-      )}
+      <p className="auth-fine muted">
+        {mode === 'signup' ? (
+          <>
+            There’s no email to reset a forgotten password, so keep it somewhere safe, like your browser’s password manager. By
+            creating an account you agree to how Job Ledger handles your data, described in the <a href={PRIVACY}>privacy policy</a>.
+          </>
+        ) : (
+          <>Forgot your password? Job Ledger has no email reset yet. Open an issue on GitHub and the account can be recovered.</>
+        )}
+      </p>
     </Card>
+  );
+}
+
+function ChangePassword() {
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  if (!open) {
+    return (
+      <button type="button" className="link-btn" onClick={() => setOpen(true)}>
+        Change password
+      </button>
+    );
+  }
+  return (
+    <form
+      className="auth-form change-password"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setMsg(null);
+        if (next.length < 8) {
+          setMsg({ tone: 'error', text: 'Use a new password of at least 8 characters.' });
+          return;
+        }
+        setBusy(true);
+        try {
+          await changePassword(current, next);
+          setCurrent('');
+          setNext('');
+          setMsg({ tone: 'ok', text: 'Password changed.' });
+        } catch (err) {
+          setMsg({ tone: 'error', text: err instanceof Error ? err.message : String(err) });
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <label className="field">
+        <span className="field-label">Current password</span>
+        <PasswordInput value={current} onChange={setCurrent} autoComplete="current-password" label="Current password" />
+      </label>
+      <label className="field">
+        <span className="field-label">New password</span>
+        <PasswordInput value={next} onChange={setNext} autoComplete="new-password" label="New password" />
+      </label>
+      {msg && <p className={msg.tone === 'ok' ? 'auth-notice' : 'field-error'}>{msg.text}</p>}
+      <div className="row-gap">
+        <button type="submit" className="btn btn-primary btn-small" disabled={busy}>
+          {busy ? 'Saving…' : 'Save new password'}
+        </button>
+        <button type="button" className="btn btn-ghost btn-small" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -184,13 +214,13 @@ function CopyRobot() {
   const [copied, setCopied] = useState(false);
   return (
     <span className="robot">
-      <code className="robot-email">{SUPABASE.robot}</code>
+      <code className="robot-email">{SERVER.robot}</code>
       <button
         type="button"
         className="btn btn-small"
         onClick={async () => {
           try {
-            await navigator.clipboard.writeText(SUPABASE.robot);
+            await navigator.clipboard.writeText(SERVER.robot);
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
           } catch {
@@ -275,7 +305,7 @@ export function ConnectSheet({ profile, onConnect, onCancel, onLogOut, onHome, e
         </li>
       </ol>
       <div className="setup-alt">
-        {profile && <span className="muted">Logged in as {profile.email}.</span>}
+        {profile && <span className="muted">Logged in as {profile.username}.</span>}
         {onCancel ? (
           <button type="button" className="link-btn" onClick={onCancel}>
             Keep my current sheet
@@ -338,7 +368,7 @@ export function AccountDialog({ demo, profile, sheet, onClose, onLogOut, onChang
               <Avatar profile={profile} size={36} />
               <div>
                 <div className="who-name">{profile.name}</div>
-                <div className="who-email muted">{profile.email}</div>
+                <div className="who-email muted">@{profile.username}</div>
               </div>
             </div>
           )}
@@ -359,6 +389,7 @@ export function AccountDialog({ demo, profile, sheet, onClose, onLogOut, onChang
               Look at sample data
             </button>
           </div>
+          <ChangePassword />
           <div className="settings-row">
             <button type="button" className="link-btn" onClick={onLogOut}>
               Log out

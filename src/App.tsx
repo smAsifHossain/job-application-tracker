@@ -5,7 +5,7 @@ import { JobTable } from './components/JobTable';
 import { Landing } from './components/Landing';
 import { AccountDialog, AuthScreen, ConnectSheet, type AuthMode } from './components/Setup';
 import { connectSheet, ensureTrackerTabs, loadUserSheet } from './lib/account';
-import { AuthError, currentSession, logOut, onAuthChange, profileOf, type Profile } from './lib/api';
+import { AuthError, checkSession, logOut, onAuthChange, savedProfile, type Profile } from './lib/api';
 import { backendReady, cacheSheet, loadCachedSheet, loadConfig, saveConfig, type AppConfig, type Mode, type SheetRef } from './lib/config';
 import { todayISO } from './lib/dates';
 import { jobKey } from './lib/derive';
@@ -32,13 +32,12 @@ const byList = <T,>(make: (l: ListKind) => T) =>
 
 export default function App() {
   const [config, setConfig] = useState<AppConfig>(loadConfig);
-  // Account (email + password). 'loading' until the saved session has been checked.
-  const [session, setSession] = useState<'loading' | 'in' | 'out'>(backendReady() ? 'loading' : 'out');
+  // Account (username + password). A saved login is used right away and checked in the background.
+  const [profile, setProfile] = useState<Profile | null>(() => (backendReady() ? savedProfile() : null));
+  const [session, setSession] = useState<'in' | 'out'>(() => (profile ? 'in' : 'out'));
   const authed = session === 'in';
-  const [profile, setProfile] = useState<Profile | null>(null);
   /** Sign up / log in screen opened from the landing page or the sample data. */
   const [authView, setAuthView] = useState<AuthMode | null>(null);
-  const [recovery, setRecovery] = useState(false);
 
   // The signed-in user's tracker sheet: cached here, remembered by the server.
   const [sheet, setSheet] = useState<SheetRef | null>(loadCachedSheet);
@@ -152,19 +151,29 @@ export default function App() {
     };
   }, [ready, refresh, lastSync]);
 
-  // Keep track of the logged-in account. Sessions renew themselves; no hourly sign-in.
+  // Keep track of the logged-in account. Sessions last 90 days from the last visit.
   useEffect(() => {
     if (!backendReady()) return;
-    void currentSession().then((s) => {
-      setProfile(profileOf(s?.user));
-      setSession(s ? 'in' : 'out');
+    const sub = onAuthChange((p) => {
+      // Someone logged in or out: forget the previous person's sheet and view.
+      lookedUp.current = false;
+      setSheet(loadCachedSheet());
+      setSheetLookup('idle');
+      setJobs(null);
+      setProfile(p);
+      setSession(p ? 'in' : 'out');
     });
-    const sub = onAuthChange((event, s) => {
-      setProfile(profileOf(s?.user));
-      setSession(s ? 'in' : 'out');
-      if (event === 'PASSWORD_RECOVERY') setRecovery(true);
-    });
-    return () => sub.unsubscribe();
+    if (savedProfile()) {
+      void checkSession().then((p) => {
+        if (!p) {
+          setProfile(null);
+          setSession('out');
+        } else setProfile(p);
+      });
+    }
+    return () => {
+      sub.unsubscribe();
+    };
   }, []);
 
   // Just signed up or logged in from the sign-up screen: open the tracker in place of that screen.
@@ -181,7 +190,7 @@ export default function App() {
   useEffect(() => {
     // Opened straight into the app (a returning visit): put the landing page one step back.
     const start = loadConfig().mode;
-    if (start && !history.state?.jl && !/access_token|error_description|type=/.test(location.hash)) {
+    if (start && !history.state?.jl) {
       history.replaceState(null, '', location.pathname + location.search);
       history.pushState({ jl: start }, '', start === 'demo' ? '#demo' : '#app');
     }
@@ -550,22 +559,8 @@ export default function App() {
     />
   );
 
-  if (recovery) {
-    return (
-      <AuthScreen
-        initial="recovery"
-        onHome={goHome}
-        onRecovered={() => {
-          setRecovery(false);
-          toast('Your new password is saved.');
-          if (config.mode !== 'sheets') enter('sheets');
-        }}
-      />
-    );
-  }
-
   if (!config.mode) {
-    if (authView && !authed) return <AuthScreen key={authView} initial={authView} onHome={goHome} onRecovered={() => {}} />;
+    if (authView && !authed) return <AuthScreen key={authView} initial={authView} onHome={goHome} />;
     return (
       <Landing
         account={authed ? profile : null}
@@ -589,8 +584,7 @@ export default function App() {
   );
 
   if (config.mode === 'sheets') {
-    if (session === 'loading') return loadingCard('Opening your account…');
-    if (session === 'out') return <AuthScreen key="login" initial="login" onHome={goHome} onRecovered={() => {}} />;
+    if (session === 'out') return <AuthScreen key="login" initial="login" onHome={goHome} />;
     if (!sheet || changingSheet) {
       if (!changingSheet && sheetLookup !== 'none') return loadingCard('Finding your tracker…');
       return (

@@ -29,7 +29,6 @@ jobs:
         env:
           # Optional overrides (repository variables). The defaults are in src/lib/config.ts.
           VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist

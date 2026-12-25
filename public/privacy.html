@@ -83,11 +83,11 @@
 
       <h2>What Job Ledger stores</h2>
       <ul>
-        <li><strong>Your account:</strong> your name, your email address and your password, which is stored hashed, never as plain text.</li>
+        <li><strong>Your account:</strong> your username, your name if you give one, and your password, which is stored as a salted hash, never as plain text. Job Ledger doesn’t ask for your email address.</li>
         <li><strong>Which sheet is yours:</strong> the ID and name of the Google Sheet you connected.</li>
       </ul>
       <p>
-        These are kept by Supabase, the service that runs Job Ledger’s accounts and its small server function. Job Ledger does not
+        These are kept in a database at Supabase, the service that runs Job Ledger’s small server function. Job Ledger does not
         use analytics, advertising or tracking cookies.
       </p>
 
@@ -105,7 +105,7 @@
 
       <h2>What is kept in your browser</h2>
       <p>
-        Your browser stores your login session, so you stay logged in, and the ID of your sheet and some display choices. If you
+        Your browser stores a login token, so you stay logged in for up to 90 days after your last visit, and the ID of your sheet and some display choices. If you
         try the sample data, it is kept in your browser only. Logging out removes the session and the sheet ID.
       </p>
 

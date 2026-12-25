@@ -1,16 +1,28 @@
 // Job Ledger server function (Supabase Edge Function, Deno).
 //
-// Signed-in users call this to read and write their own tracker sheet. The sheet is
-// shared with the app's Google service account ("robot"), and this function is the
-// only place that holds the robot's key. Each account can open exactly one sheet: the
-// one it connected. A sheet can belong to only one account.
+// 1. Accounts: username + password. Passwords are stored as salted PBKDF2 hashes, and
+//    browsers get a random session token, of which only a hash is stored.
+// 2. Sheets: a logged-in user reads and writes their own tracker sheet. The sheet is
+//    shared with the app's Google service account ("robot"), and this function is the
+//    only place that holds the robot's key. Each account can open exactly one sheet: the
+//    one it connected. A sheet can belong to only one account.
 //
 // Secrets (Supabase → Edge Functions → Secrets):
 //   GOOGLE_SERVICE_ACCOUNT  the robot's JSON key, pasted whole
-// Provided by Supabase automatically: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_DB_URL.
+// Provided by Supabase automatically: SUPABASE_DB_URL.
+// Deploy with JWT checks off (supabase/config.toml), because the app uses its own sessions.
 
-import { createClient } from 'npm:@supabase/supabase-js@2';
 import postgres from 'npm:postgres@3';
+import {
+  dummyHash,
+  hashPassword,
+  newSession,
+  normalizeUsername,
+  passwordProblem,
+  tokenHash,
+  usernameProblem,
+  verifyPassword,
+} from './auth.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -24,27 +36,137 @@ const json = (body: unknown, status = 200) =>
 const fail = (message: string, status = 400) => json({ error: { message } }, status);
 
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { prepare: false, max: 1 });
-const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
-  auth: { persistSession: false },
-});
 
-// ---------- one table: which sheet is whose ----------
+// ---------- tables, in a schema the public database API doesn't expose ----------
 
 let schemaReady: Promise<unknown> | null = null;
 function ensureSchema() {
-  schemaReady ??= sql`
-    create table if not exists public.trackers (
-      user_id uuid primary key references auth.users on delete cascade,
-      sheet_id text not null unique,
-      sheet_title text not null default '',
-      created_at timestamptz not null default now()
-    )`
-    .then(() => sql`alter table public.trackers enable row level security`)
+  schemaReady ??= sql
+    .begin(async (tx) => {
+      await tx`create schema if not exists job_ledger`;
+      await tx`revoke all on schema job_ledger from public, anon, authenticated`;
+      await tx`
+        create table if not exists job_ledger.users (
+          id uuid primary key default gen_random_uuid(),
+          username text not null unique,
+          display_name text not null default '',
+          password_hash text not null,
+          failed_logins int not null default 0,
+          locked_until timestamptz,
+          created_at timestamptz not null default now()
+        )`;
+      await tx`
+        create table if not exists job_ledger.sessions (
+          token_hash text primary key,
+          user_id uuid not null references job_ledger.users on delete cascade,
+          expires_at timestamptz not null,
+          created_at timestamptz not null default now()
+        )`;
+      await tx`
+        create table if not exists job_ledger.trackers (
+          user_id uuid primary key references job_ledger.users on delete cascade,
+          sheet_id text not null unique,
+          sheet_title text not null default '',
+          created_at timestamptz not null default now()
+        )`;
+    })
     .catch((e) => {
       schemaReady = null;
       throw e;
     });
   return schemaReady;
+}
+
+// ---------- accounts ----------
+
+const SESSION_DAYS = 90;
+const MAX_FAILED = 10;
+const LOCK_MINUTES = 15;
+
+interface User {
+  id: string;
+  username: string;
+  display_name: string;
+}
+const sessionExpiry = () => new Date(Date.now() + SESSION_DAYS * 86_400_000);
+const publicUser = (u: User) => ({ username: u.username, name: u.display_name || u.username });
+
+async function startSession(userId: string) {
+  const s = await newSession();
+  await sql`
+    insert into job_ledger.sessions (token_hash, user_id, expires_at)
+    values (${s.hash}, ${userId}, ${sessionExpiry()})`;
+  // Tidy up expired sessions now and then.
+  if (Math.random() < 0.05) await sql`delete from job_ledger.sessions where expires_at < now()`;
+  return s.token;
+}
+
+/** The logged-in user for this request, or null. Sessions renew themselves while in use. */
+async function sessionUser(req: Request): Promise<(User & { tokenHash: string }) | null> {
+  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
+  if (!token || token.length > 100) return null;
+  const hash = await tokenHash(token);
+  const [row] = await sql`
+    select u.id, u.username, u.display_name, s.expires_at
+    from job_ledger.sessions s join job_ledger.users u on u.id = s.user_id
+    where s.token_hash = ${hash} and s.expires_at > now()`;
+  if (!row) return null;
+  if (new Date(row.expires_at).getTime() - Date.now() < (SESSION_DAYS - 1) * 86_400_000) {
+    await sql`update job_ledger.sessions set expires_at = ${sessionExpiry()} where token_hash = ${hash}`;
+  }
+  return { id: row.id, username: row.username, display_name: row.display_name, tokenHash: hash };
+}
+
+async function signUp(input: Record<string, unknown>) {
+  const username = normalizeUsername(input.username);
+  const problem = usernameProblem(username) ?? passwordProblem(input.password);
+  if (problem) return fail(problem);
+  const name = String(input.name ?? '').trim().slice(0, 80);
+  const hash = await hashPassword(input.password as string);
+  const [user] = await sql`
+    insert into job_ledger.users (username, display_name, password_hash) values (${username}, ${name}, ${hash})
+    on conflict (username) do nothing
+    returning id, username, display_name`;
+  if (!user) return fail('That username is taken. Pick another one.', 409);
+  return json({ token: await startSession(user.id), user: publicUser(user as User) });
+}
+
+async function logIn(input: Record<string, unknown>) {
+  const username = normalizeUsername(input.username);
+  const password = typeof input.password === 'string' ? input.password : '';
+  const wrong = () => fail('Wrong username or password.', 400);
+  const [user] = username
+    ? await sql`select id, username, display_name, password_hash, failed_logins, locked_until from job_ledger.users where username = ${username}`
+    : [];
+  if (!user) {
+    await verifyPassword(password, await dummyHash()); // same time as a real check
+    return wrong();
+  }
+  if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) {
+    const minutes = Math.ceil((new Date(user.locked_until).getTime() - Date.now()) / 60_000);
+    return fail(`Too many wrong passwords. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`, 429);
+  }
+  if (!(await verifyPassword(password, user.password_hash))) {
+    await sql`
+      update job_ledger.users set
+        failed_logins = case when failed_logins + 1 >= ${MAX_FAILED} then 0 else failed_logins + 1 end,
+        locked_until = case when failed_logins + 1 >= ${MAX_FAILED} then ${new Date(Date.now() + LOCK_MINUTES * 60_000)} else locked_until end
+      where id = ${user.id}`;
+    return wrong();
+  }
+  await sql`update job_ledger.users set failed_logins = 0, locked_until = null where id = ${user.id}`;
+  return json({ token: await startSession(user.id), user: publicUser(user as User) });
+}
+
+async function changePassword(user: User, input: Record<string, unknown>) {
+  const problem = passwordProblem(input.next);
+  if (problem) return fail(problem);
+  const [row] = await sql`select password_hash from job_ledger.users where id = ${user.id}`;
+  if (!row || !(await verifyPassword(String(input.current ?? ''), row.password_hash))) {
+    return fail('Your current password isn’t right.');
+  }
+  await sql`update job_ledger.users set password_hash = ${await hashPassword(input.next as string)} where id = ${user.id}`;
+  return json({ ok: true });
 }
 
 // ---------- Google access token for the robot (signed JWT, cached ~55 min) ----------
@@ -121,16 +243,31 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return fail('Use POST.', 405);
 
   try {
-    const jwt = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
-    const { data: auth, error: authError } = await admin.auth.getUser(jwt);
-    if (authError || !auth.user) return fail('Please log in again.', 401);
-    const userId = auth.user.id;
-
     await ensureSchema();
-    const input = (await req.json()) as { action?: string; sheetId?: string; path?: string; method?: string; body?: unknown };
+    const input = (await req.json()) as Record<string, unknown> & {
+      action?: string;
+      sheetId?: string;
+      path?: string;
+      method?: string;
+      body?: unknown;
+    };
+
+    if (input.action === 'signup') return await signUp(input);
+    if (input.action === 'login') return await logIn(input);
+
+    const user = await sessionUser(req);
+    if (!user) return fail('Please log in again.', 401);
+    const userId = user.id;
+
+    if (input.action === 'me') return json({ user: publicUser(user) });
+    if (input.action === 'logout') {
+      await sql`delete from job_ledger.sessions where token_hash = ${user.tokenHash}`;
+      return json({ ok: true });
+    }
+    if (input.action === 'password') return await changePassword(user, input);
 
     if (input.action === 'get') {
-      const [row] = await sql`select sheet_id, sheet_title from public.trackers where user_id = ${userId}`;
+      const [row] = await sql`select sheet_id, sheet_title from job_ledger.trackers where user_id = ${userId}`;
       return json({ sheet: row ? { id: row.sheet_id, title: row.sheet_title } : null, robot: serviceAccount().client_email });
     }
 
@@ -143,21 +280,21 @@ Deno.serve(async (req) => {
       }
       if (!res.ok) return fail(`Google said: ${(await res.json())?.error?.message ?? res.statusText}`, 502);
       const title = (await res.json()).properties?.title ?? 'Untitled spreadsheet';
-      const [owner] = await sql`select user_id from public.trackers where sheet_id = ${id}`;
+      const [owner] = await sql`select user_id from job_ledger.trackers where sheet_id = ${id}`;
       if (owner && owner.user_id !== userId) return fail('That sheet is already connected to another Job Ledger account.', 409);
       await sql`
-        insert into public.trackers (user_id, sheet_id, sheet_title) values (${userId}, ${id}, ${title})
+        insert into job_ledger.trackers (user_id, sheet_id, sheet_title) values (${userId}, ${id}, ${title})
         on conflict (user_id) do update set sheet_id = excluded.sheet_id, sheet_title = excluded.sheet_title`;
       return json({ sheet: { id, title } });
     }
 
     if (input.action === 'disconnect') {
-      await sql`delete from public.trackers where user_id = ${userId}`;
+      await sql`delete from job_ledger.trackers where user_id = ${userId}`;
       return json({ ok: true });
     }
 
     if (input.action === 'sheets') {
-      const [row] = await sql`select sheet_id from public.trackers where user_id = ${userId}`;
+      const [row] = await sql`select sheet_id from job_ledger.trackers where user_id = ${userId}`;
       if (!row) return fail('Connect your sheet first.', 409);
       const id: string = row.sheet_id;
       const path = String(input.path ?? '');

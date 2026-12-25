@@ -225,8 +225,8 @@ export function Landing({ account, onSignUp, onLogIn, onOpen, onDemo }: {
             </div>
             <p className="lp-fine">
               {account
-                ? `Signed in as ${account.email}.`
-                : 'Free, with no ads and no card needed. Sign up with your email.'}
+                ? `Logged in as ${account.username}.`
+                : 'Free, with no ads and no card needed. Just pick a username and a password.'}
             </p>
           </div>
           <Preview />
@@ -266,7 +266,7 @@ export function Landing({ account, onSignUp, onLogIn, onOpen, onDemo }: {
             <li>
               <span className="lp-step-num mono">01</span>
               <h3>Create an account</h3>
-              <p>Sign up with your email address and a password. No card, no trial.</p>
+              <p>Pick a username and a password. No email, no card, no trial.</p>
             </li>
             <li>
               <span className="lp-step-num mono">02</span>
@@ -306,7 +306,7 @@ export function Landing({ account, onSignUp, onLogIn, onOpen, onDemo }: {
               <h2>Your applications stay in your sheet.</h2>
               <p>
                 Job Ledger doesn’t keep a copy of your applications. They live in your Google Sheet, in your Drive. Its server stores
-                only your name, your email, your password in hashed form, and which sheet is yours.
+                only your username, your name, your password in hashed form, and which sheet is yours.
               </p>
               <p className="lp-privacy-links">
                 <a href={PRIVACY}>Read the privacy policy</a>
