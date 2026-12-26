@@ -4,7 +4,8 @@ import { computeDerived, emailLooksMisplaced, nextAppliedId, nextListId } from '
 import { listDef } from '../lib/schema';
 import { draftOf, type Job, type JobDraft, type ListKind } from '../lib/types';
 import { ArrowLeftIcon, CloseIcon, ExternalIcon, FolderIcon, PencilIcon } from './icons';
-import { Linkified, StatusLabel, actionClass, hostOf, FavButton } from './ui';
+import { Linkified, actionClass, hostOf, FavButton } from './ui';
+import { StatusSelect } from './JobTable';
 
 export type PanelState =
   | { mode: 'view'; key: string }
@@ -23,6 +24,8 @@ interface Props {
   onDelete: () => void;
   onMarkApplied: () => void;
   onFavourite: () => void;
+  onStatus: (status: string) => void;
+  statusBusy: boolean;
   onOpenKey: (key: string) => void;
   onDirtyChange: (dirty: boolean) => void;
 }
@@ -90,7 +93,7 @@ export function PanelHeader({ kicker, onClose, onBack, onEdit, busy }: {
 
 // ---------- read view ----------
 
-function View({ job, jobs, busy, onClose, onEdit, onDelete, onMarkApplied, onFavourite, onOpenKey }: Props & { job: Job }) {
+function View({ job, jobs, busy, onClose, onEdit, onDelete, onMarkApplied, onFavourite, onStatus, statusBusy, onOpenKey }: Props & { job: Job }) {
   const def = listDef(job.list);
   const todo = job.list !== 'applied';
   const twin = todo
@@ -111,7 +114,7 @@ function View({ job, jobs, busy, onClose, onEdit, onDelete, onMarkApplied, onFav
         <p className="panel-role">{job.role || <span className="faint">No role</span>}</p>
 
         <div className="panel-links">
-          <StatusLabel status={job.status} />
+          <StatusSelect job={job} disabled={busy || statusBusy} onChange={onStatus} className="status-select status-select-btn" />
           <FavButton on={job.favourite} label={job.role || job.employer} onToggle={onFavourite} withText />
           {job.link && (
             <a className="btn btn-small" href={job.link} target="_blank" rel="noreferrer" title={job.link}>

@@ -37,7 +37,7 @@ import { Activity, Card, MeterList, PerMonth, Tile, statusRows, useTip } from '.
 import { ExternalIcon, SearchIcon, SortIcon } from './icons';
 import { Field, PanelHeader } from './JobPanel';
 import { useIsNarrow } from './JobTable';
-import { Dot, Linkified, StatusLabel, hostOf, toneOf } from './ui';
+import { Dot, Linkified, hostOf, toneOf } from './ui';
 
 const POLL_MS = 30_000;
 const SHEET_KEY = 'jl.phdSheet';
@@ -489,6 +489,9 @@ export function PhdApp(props: {
                 p={panelRow}
                 today={today}
                 busy={busy}
+                statuses={data.options.status}
+                statusBusy={pending.has(panelRow.key)}
+                onStatus={(s) => void quickStatus(panelRow, s)}
                 onClose={close}
                 onEdit={() => setPanel({ mode: 'edit', key: panelRow.key })}
                 onDelete={() => askDelete(panelRow)}
@@ -697,10 +700,16 @@ function PhdToolbar({ data, filters, onFilter, shown, searchRef }: {
 
 // ---------- the list ----------
 
-function StatusSelect({ p, statuses, onChange, disabled }: { p: Phd; statuses: string[]; onChange: (s: string) => void; disabled: boolean }) {
+function StatusSelect({ p, statuses, onChange, disabled, className = 'status-select' }: {
+  p: Phd;
+  statuses: string[];
+  onChange: (s: string) => void;
+  disabled: boolean;
+  className?: string;
+}) {
   const all = statuses.includes(p.status) || !p.status ? statuses : [p.status, ...statuses];
   return (
-    <label className="status-select" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+    <label className={className} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       <Dot tone={toneOf(p.status)} />
       <select value={p.status} disabled={disabled} aria-label={`Status for ${p.position || p.institution}`} onChange={(e) => onChange(e.target.value)}>
         {!p.status && <option value="">No status</option>}
@@ -840,8 +849,11 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function PhdView({ p, today, busy, onClose, onEdit, onDelete, onApplied }: {
+function PhdView({ p, today, busy, statuses, statusBusy, onStatus, onClose, onEdit, onDelete, onApplied }: {
   p: Phd;
+  statuses: string[];
+  statusBusy: boolean;
+  onStatus: (status: string) => void;
   today: string;
   busy: boolean;
   onClose: () => void;
@@ -856,7 +868,13 @@ function PhdView({ p, today, busy, onClose, onEdit, onDelete, onApplied }: {
         <h2 className="panel-title">{p.institution || <span className="faint">No institution</span>}</h2>
         <p className="panel-role">{p.position || <span className="faint">No position</span>}</p>
         <div className="panel-links">
-          <StatusLabel status={p.status} />
+          <StatusSelect
+            p={p}
+            statuses={statuses}
+            disabled={busy || statusBusy}
+            onChange={onStatus}
+            className="status-select status-select-btn"
+          />
           {p.link && (
             <a className="btn btn-small" href={p.link} target="_blank" rel="noreferrer">
               Open posting <ExternalIcon />

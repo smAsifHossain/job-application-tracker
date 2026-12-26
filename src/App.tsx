@@ -849,6 +849,8 @@ export default function App() {
             onDelete={() => panelJob && askDelete(panelJob)}
             onMarkApplied={() => panelJob && askMarkApplied(panelJob)}
             onFavourite={() => panelJob && void toggleFavourite(panelJob)}
+            onStatus={(s) => panelJob && quickStatus(panelJob, s)}
+            statusBusy={!!panelJob && pendingKeys.has(panelJob.key)}
             onOpenKey={(key) => {
               setListState('applied');
               setDashboard(false);

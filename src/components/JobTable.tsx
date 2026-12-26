@@ -29,11 +29,16 @@ export function useIsNarrow(query = '(max-width: 760px)') {
   return narrow;
 }
 
-function StatusSelect({ job, onChange, disabled }: { job: Job; onChange: (s: string) => void; disabled: boolean }) {
+export function StatusSelect({ job, onChange, disabled, className = 'status-select' }: {
+  job: Job;
+  onChange: (s: string) => void;
+  disabled: boolean;
+  className?: string;
+}) {
   const options = listDef(job.list).statuses;
   const all = options.includes(job.status) || !job.status ? options : [job.status, ...options];
   return (
-    <label className="status-select" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+    <label className={className} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       <Dot tone={toneOf(job.status)} />
       <select
         value={job.status}
