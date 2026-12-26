@@ -78,7 +78,7 @@ export const HEADERS: Record<FieldKey, string> = {
   notes: 'Notes',
 };
 
-/** Filled in by the sheet's own formulas: the app never writes them. */
+/** Filled in by the sheet's own formulas, unless someone types a value over them. */
 export const COMPUTED_FIELDS: FieldKey[] = ['followUpDue', 'nextAction'];
 
 export const CLOSED_STATUSES = /^(Accepted|Declined|Rejected|Withdrawn|Closed)$/;

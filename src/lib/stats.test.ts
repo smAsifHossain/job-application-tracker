@@ -23,6 +23,8 @@ const job = (status: string, appliedOn = '', extra: Partial<Job> = {}): Job => (
   employer: `E${n % 3}`,
   role: 'R',
   favourite: false,
+  followUpManual: false,
+  nextActionManual: false,
   status,
   appliedOn,
   followUpDue: '',

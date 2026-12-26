@@ -5,6 +5,7 @@ import { COMPUTED_FIELDS, HEADERS, LISTS, listDef } from './schema';
 import {
   ConflictError,
   EDITABLE_FIELDS,
+  FORMULA_FIELDS,
   draftOf,
   type DataStore,
   type FieldKey,
@@ -67,6 +68,11 @@ function dateOf(c?: CellData): string {
 function boolOf(c?: CellData): boolean {
   if (typeof c?.effectiveValue?.boolValue === 'boolean') return c.effectiveValue.boolValue;
   return /^(true|yes|y|x|✓|✔|★|1)$/i.test((c?.formattedValue ?? '').trim());
+}
+
+/** A value someone typed where the column's formula would normally be. */
+function typedOver(c?: CellData): boolean {
+  return !!(c?.formattedValue ?? '').trim() && !c?.userEnteredValue?.formulaValue;
 }
 
 function linkOf(c: CellData | undefined, allowPlainUrl = true): string {
@@ -159,6 +165,8 @@ export class SheetsStore implements DataStore {
           appliedOn: dateOf(cell('appliedOn')),
           followUpDue: dateOf(cell('followUpDue')),
           nextAction: text('nextAction'),
+          followUpManual: typedOver(cell('followUpDue')),
+          nextActionManual: typedOver(cell('nextAction')),
           link: linkOf(cell('link')),
           contact: text('contact'),
           emailUsed: text('emailUsed'),
@@ -218,8 +226,11 @@ export class SheetsStore implements DataStore {
 
   async update(original: Job, draft: JobDraft, force = false): Promise<void> {
     const meta = this.tab(original.list);
-    const changed = EDITABLE_FIELDS.filter((k) => meta.cols[k] != null && clean(draft[k]) !== clean(original[k]));
-    if (!changed.length) return;
+    const before = draftOf(original);
+    const changed = EDITABLE_FIELDS.filter((k) => meta.cols[k] != null && clean(draft[k]) !== clean(before[k]));
+    const linkChanged = meta.cols.id != null && clean(draft.driveLink) !== clean(original.driveLink);
+    const favChanged = draft.favourite !== original.favourite;
+    if (!changed.length && !linkChanged && !favChanged) return;
 
     const rows = await this.readValues(meta, 'UNFORMATTED_VALUE');
     const idx = findRow(rows, meta, original);
@@ -227,8 +238,12 @@ export class SheetsStore implements DataStore {
       throw new Error('This row is no longer in the sheet. It may have been deleted, or its Job ID changed. Refresh and try again.');
     }
     if (!force) {
+      // Formula columns change on their own (they depend on today's date), so they never count as a conflict.
       const conflicts = changed.filter(
-        (k) => k !== 'link' && clean(sheetValue(rows[idx], meta, k)) !== clean(original[k]),
+        (k) =>
+          k !== 'link' &&
+          !(FORMULA_FIELDS as readonly string[]).includes(k) &&
+          clean(sheetValue(rows[idx], meta, k)) !== clean(original[k]),
       );
       if (conflicts.length) throw new ConflictError(conflicts);
     }
@@ -237,7 +252,33 @@ export class SheetsStore implements DataStore {
       const taken = rows.some((r, i) => i > 0 && i !== idx && cellText(r?.[meta.cols.id!]).trim() === newId);
       if (taken) throw new Error(`Job ID ${newId} is already used by another row.`);
     }
-    await this.batch(changed.map((k) => cellReq(meta, idx, meta.cols[k]!, valueFor(k, clean(draft[k]), original))));
+    const reqs: Request[] = [];
+    const restore: number[] = [];
+    for (const k of changed) {
+      if (k === 'id') continue;
+      const v = clean(draft[k]);
+      if ((FORMULA_FIELDS as readonly string[]).includes(k) && !v) restore.push(meta.cols[k]!);
+      else reqs.push(cellReq(meta, idx, meta.cols[k]!, valueFor(k, v)));
+    }
+    if (changed.includes('id') || linkChanged) {
+      reqs.push(cellReq(meta, idx, meta.cols.id!, idValue(clean(draft.id), clean(draft.driveLink))));
+    }
+    if (restore.length) reqs.push(...(await this.restoreFormulas(meta, idx, restore)));
+    if (favChanged) {
+      if (meta.cols.favourite == null) reqs.push(...this.addFavouriteColumn(meta, rows));
+      reqs.push(checkboxReq(meta, idx, idx + 1, meta.cols.favourite!));
+      reqs.push(cellReq(meta, idx, meta.cols.favourite!, { boolValue: draft.favourite }));
+    }
+    await this.batch(reqs);
+  }
+
+  /** Puts the column's formula back in this row, copied from another row that still has it. */
+  private async restoreFormulas(meta: TabMeta, idx: number, cols: number[]): Promise<Request[]> {
+    const rows = await this.readValues(meta, 'FORMULA');
+    return cols.map((col) => {
+      const from = rows.findIndex((r, i) => i > 0 && i !== idx && String(r?.[col] ?? '').startsWith('='));
+      return from > 0 ? copyReq(meta, from, idx, col, col + 1, col, 'PASTE_FORMULA') : cellReq(meta, idx, col, null);
+    });
   }
 
   async remove(job: Job): Promise<void> {
@@ -278,7 +319,7 @@ export class SheetsStore implements DataStore {
     return reqs;
   }
 
-  async markApplied(job: Job, appliedOn: string): Promise<string> {
+  async markApplied(job: Job, appliedOn: string, emailUsed?: string): Promise<string> {
     const app = this.tab('applied');
     const src = this.tab(job.list);
     const [appRows, srcRows] = await Promise.all([
@@ -288,13 +329,14 @@ export class SheetsStore implements DataStore {
     const idx = findRow(srcRows, src, job);
     if (idx < 0) throw new Error('This job is no longer in the sheet. Refresh and try again.');
 
-    const draft: JobDraft = { ...draftOf(job), id: '', status: 'Applied', appliedOn };
-    const { requests, id, row } = this.buildCreate(app, appRows, draft);
-    if (job.favourite && app.cols.favourite != null) {
-      requests.push(checkboxReq(app, row, row + 1, app.cols.favourite));
-      requests.push(cellReq(app, row, app.cols.favourite, { boolValue: true }));
-    }
+    const email = emailUsed === undefined ? job.emailUsed : clean(emailUsed);
+    // The new row's follow-up date and next action come from the Applications formulas.
+    const draft: JobDraft = { ...draftOf(job), id: '', status: 'Applied', appliedOn, emailUsed: email, followUpDue: '', nextAction: '' };
+    const { requests, id } = this.buildCreate(app, appRows, draft);
     requests.push(cellReq(src, idx, src.cols.status!, { stringValue: 'Applied' }));
+    if (src.cols.emailUsed != null && email !== job.emailUsed) {
+      requests.push(cellReq(src, idx, src.cols.emailUsed, email ? { stringValue: email } : null));
+    }
     if (src.cols.appliedOn != null) {
       requests.push(cellReq(src, idx, src.cols.appliedOn, { numberValue: isoToSerial(appliedOn) }));
     }
@@ -303,7 +345,7 @@ export class SheetsStore implements DataStore {
   }
 
   /** New row goes right after the last row with data, reusing the sheet's own formulas. */
-  private buildCreate(meta: TabMeta, rows: Row[], draft: JobDraft): { requests: Request[]; id: string; row: number } {
+  private buildCreate(meta: TabMeta, rows: Row[], draft: JobDraft): { requests: Request[]; id: string } {
     const def = listDef(meta.list);
     const c = meta.cols;
     const has = (r: Row | undefined, k: FieldKey) => c[k] != null && cellText(r?.[c[k]!]).trim() !== '';
@@ -340,9 +382,13 @@ export class SheetsStore implements DataStore {
       const col = c[k];
       const v = clean(full[k]);
       if (col == null || !v) continue;
-      reqs.push(cellReq(meta, idx, col, valueFor(k, v)));
+      reqs.push(cellReq(meta, idx, col, k === 'id' ? idValue(v, clean(full.driveLink ?? '')) : valueFor(k, v)));
     }
-    return { requests: reqs, id, row: idx };
+    if (full.favourite && c.favourite != null) {
+      reqs.push(checkboxReq(meta, idx, idx + 1, c.favourite));
+      reqs.push(cellReq(meta, idx, c.favourite, { boolValue: true }));
+    }
+    return { requests: reqs, id };
   }
 
   private async readValues(meta: TabMeta, render: 'UNFORMATTED_VALUE' | 'FORMULA'): Promise<Row[]> {
@@ -379,20 +425,23 @@ function sheetValue(row: Row | undefined, meta: TabMeta, k: FieldKey): string {
   return cellText(v);
 }
 
-function valueFor(k: FieldKey, value: string, original?: Job): CellValue {
+function valueFor(k: FieldKey, value: string): CellValue {
   if (!value) return null;
   switch (k) {
     case 'appliedOn':
+    case 'followUpDue':
       return { numberValue: isoToSerial(value) };
     case 'link':
       return { formulaValue: `=HYPERLINK("${esc(value)}","Open posting")` };
-    case 'id':
-      return original?.driveLink
-        ? { formulaValue: `=HYPERLINK("${esc(original.driveLink)}","${esc(value)}")` }
-        : { stringValue: value };
     default:
       return { stringValue: value };
   }
+}
+
+/** The Job ID cell: a link to the Drive folder when there is one. */
+function idValue(id: string, driveLink: string): CellValue {
+  if (!id) return null;
+  return driveLink ? { formulaValue: `=HYPERLINK("${esc(driveLink)}","${esc(id)}")` } : { stringValue: id };
 }
 
 function cellReq(meta: TabMeta, row: number, col: number, value: CellValue): Request {

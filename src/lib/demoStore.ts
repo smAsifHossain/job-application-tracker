@@ -42,7 +42,7 @@ export class DemoStore implements DataStore {
     await wait();
     const jobs = this.read();
     const id = makeId(jobs, list, draft);
-    jobs.push(withDerived({ ...blank(list), ...draft, id, key: jobKey(list, id) }));
+    jobs.push(withDerived({ ...blank(list), ...fromDraft(draft), id, key: jobKey(list, id) }));
     this.write(jobs);
     return id;
   }
@@ -56,7 +56,7 @@ export class DemoStore implements DataStore {
     if (draft.id !== original.id && jobs.some((j) => j.list === original.list && j.id === draft.id)) {
       throw new Error(`Job ID ${draft.id} is already used by another row.`);
     }
-    jobs[i] = withDerived({ ...jobs[i], ...draft, key: jobKey(original.list, draft.id) });
+    jobs[i] = withDerived({ ...jobs[i], ...fromDraft(draft), key: jobKey(original.list, draft.id) });
     this.write(jobs);
   }
 
@@ -70,14 +70,15 @@ export class DemoStore implements DataStore {
     this.write(this.read().map((j) => (j.key === job.key ? { ...j, favourite: on } : j)));
   }
 
-  async markApplied(job: Job, appliedOn: string): Promise<string> {
+  async markApplied(job: Job, appliedOn: string, emailUsed?: string): Promise<string> {
     await wait();
     const jobs = this.read();
-    const draft: JobDraft = { ...draftOf(job), id: '', status: 'Applied', appliedOn };
+    const email = emailUsed === undefined ? job.emailUsed : emailUsed.trim();
+    const draft: JobDraft = { ...draftOf(job), id: '', status: 'Applied', appliedOn, emailUsed: email, followUpDue: '', nextAction: '' };
     const id = makeId(jobs, 'applied', draft);
-    jobs.push(withDerived({ ...blank('applied'), ...draft, favourite: !!job.favourite, id, key: jobKey('applied', id) }));
+    jobs.push(withDerived({ ...blank('applied'), ...fromDraft(draft), id, key: jobKey('applied', id) }));
     const i = jobs.findIndex((j) => j.key === job.key);
-    if (i >= 0) jobs[i] = withDerived({ ...jobs[i], status: 'Applied', appliedOn });
+    if (i >= 0) jobs[i] = withDerived({ ...jobs[i], status: 'Applied', appliedOn, emailUsed: email });
     this.write(jobs);
     return id;
   }
@@ -91,9 +92,21 @@ function makeId(jobs: Job[], list: ListKind, draft: JobDraft): string {
   return def.idPrefix ? nextListId(ids, def.idPrefix) : nextAppliedId(ids, draft.appliedOn);
 }
 
+/** A draft's '' follow-up date or next action means "let the formula decide". */
+function fromDraft(d: JobDraft): Partial<Job> {
+  return { ...d, followUpManual: !!d.followUpDue.trim(), nextActionManual: !!d.nextAction.trim() };
+}
+
 function withDerived(j: Job): Job {
   const d = computeDerived(j.status, j.appliedOn, j.role);
-  return { ...j, favourite: !!j.favourite, ...d };
+  return {
+    ...j,
+    favourite: !!j.favourite,
+    followUpManual: !!j.followUpManual,
+    nextActionManual: !!j.nextActionManual,
+    followUpDue: j.followUpManual ? j.followUpDue : d.followUpDue,
+    nextAction: j.nextActionManual ? j.nextAction : d.nextAction,
+  };
 }
 
 function blank(list: ListKind): Job {
@@ -104,6 +117,8 @@ function blank(list: ListKind): Job {
     employer: '',
     role: '',
     favourite: false,
+    followUpManual: false,
+    nextActionManual: false,
     status: listDef(list).defaultStatus,
     appliedOn: '',
     followUpDue: '',

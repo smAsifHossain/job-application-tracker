@@ -12,10 +12,14 @@ export interface Job {
   status: string;
   /** ISO date (yyyy-mm-dd) or '' */
   appliedOn: string;
-  /** Computed by the sheet's formula. ISO date or '' */
+  /** Usually the sheet's formula works it out. ISO date or '' */
   followUpDue: string;
-  /** Computed by the sheet's formula. */
+  /** Usually the sheet's formula works it out. */
   nextAction: string;
+  /** True when Follow-up due holds a typed value instead of the formula. */
+  followUpManual: boolean;
+  /** True when Next action holds typed text instead of the formula. */
+  nextActionManual: boolean;
   link: string;
   contact: string;
   emailUsed: string;
@@ -33,6 +37,8 @@ export const EDITABLE_FIELDS = [
   'role',
   'status',
   'appliedOn',
+  'followUpDue',
+  'nextAction',
   'link',
   'contact',
   'emailUsed',
@@ -41,8 +47,14 @@ export const EDITABLE_FIELDS = [
 ] as const;
 
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
-export type JobDraft = Pick<Job, EditableField>;
-export type FieldKey = EditableField | 'followUpDue' | 'nextAction' | 'favourite';
+/**
+ * What the edit form saves: every column, plus the star and the Drive folder link behind the Job ID.
+ * followUpDue and nextAction are '' when the sheet's formula should decide them.
+ */
+export type JobDraft = Pick<Job, EditableField | 'favourite' | 'driveLink'>;
+export type FieldKey = EditableField | 'favourite';
+/** Columns the sheet normally fills with a formula. */
+export const FORMULA_FIELDS = ['followUpDue', 'nextAction'] as const;
 
 export interface DataStore {
   readonly kind: 'sheets' | 'demo';
@@ -54,7 +66,7 @@ export interface DataStore {
   /** Ticks or clears the Favourite checkbox (adds the column if the sheet has none). */
   setFavourite(job: Job, on: boolean): Promise<void>;
   /** Copies a "To apply" job into Applications and marks it Applied. Returns the new Job ID. */
-  markApplied(job: Job, appliedOn: string): Promise<string>;
+  markApplied(job: Job, appliedOn: string, emailUsed?: string): Promise<string>;
 }
 
 /** Someone changed the same fields in the sheet after the app loaded them. */
@@ -66,7 +78,9 @@ export class ConflictError extends Error {
 }
 
 export function draftOf(job: Job): JobDraft {
-  const d = {} as JobDraft;
+  const d = { favourite: job.favourite, driveLink: job.driveLink } as JobDraft;
   for (const k of EDITABLE_FIELDS) d[k] = job[k];
+  if (!job.followUpManual) d.followUpDue = '';
+  if (!job.nextActionManual) d.nextAction = '';
   return d;
 }

@@ -10,7 +10,8 @@ A job application tracker that uses your own Google Sheet as its database. Sign 
   - **Applied** (`Applications` tab)
   - **To apply · Industry** (`Explore` tab)
   - **To apply · Academia** (`Explore-academia` tab)
-- **"Mark as applied"** copies a job from a To apply list into Applied, with today's date and a new Job ID.
+- **"Mark as applied"** copies a job from a To apply list into Applied, with today’s date, a new Job ID and the email you applied with (it asks). Changing a To apply job’s status to Applied asks the same.
+- **Every field is editable**, including the star, the Drive folder link behind the Job ID, and Follow-up due and Next action. Those two come from the sheet’s formulas; type over one and it stays as typed, or choose "Use the formula" to put the formula back.
 - **Favourites.** Star an application in the app and the Favourite checkbox is ticked in the sheet, and the other way round. Filter any list to show only favourites. Sheets without the column get it the first time you star something.
 - **Follow-up due** and **Next action** stay as formulas in the sheet. The app reads them and never overwrites them.
 - **Dashboard** with every count (applied, followed up, follow-ups due, awaiting reply, response rate, interviewing, offers, rejected, to apply), applications per month, how far applications got, and a GitHub-style activity grid of the days you applied, by year or by month. Click a number to see those applications.

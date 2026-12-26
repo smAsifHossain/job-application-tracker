@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Dialog, Summary, Toasts, Toolbar, TopBar, type Toast } from './components/Chrome';
+import { ApplyDialog, Dialog, Summary, Toasts, Toolbar, TopBar, type Toast } from './components/Chrome';
 import { JobPanel, type PanelState } from './components/JobPanel';
 import { Dashboard } from './components/Dashboard';
 import { JobTable } from './components/JobTable';
@@ -72,6 +72,8 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [pendingKeys, setPendingKeys] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState<Confirm | null>(null);
+  /** A To apply job becoming Applied: the dialog that asks for the email used. */
+  const [applying, setApplying] = useState<{ job: Job; fromStatusMenu: boolean } | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
@@ -329,6 +331,21 @@ export default function App() {
         setDirty(false);
         setPanel({ mode: 'view', key: jobKey(panelJob.list, draft.id.trim()) });
         toast('Saved to the sheet.');
+        if (panelJob.list !== 'applied' && panelJob.status !== 'Applied' && draft.status === 'Applied') {
+          const saved: Job = { ...panelJob, ...draft, id: draft.id.trim() };
+          setConfirm({
+            title: 'Add it to the Applied list too?',
+            body: (
+              <>
+                Copy <strong>{saved.role || saved.employer}</strong> into the Applied list with a new Job ID
+                {saved.emailUsed ? <> and the email {saved.emailUsed}</> : null}?
+              </>
+            ),
+            confirmLabel: 'Add to Applied',
+            cancelLabel: 'Not now',
+            onConfirm: () => void doMarkApplied(saved, saved.emailUsed, saved.appliedOn || todayISO()),
+          });
+        }
       }
       return true;
     } catch (e) {
@@ -352,11 +369,12 @@ export default function App() {
     }
   }
 
-  async function setStatus(job: Job, status: string) {
+  async function setStatus(job: Job, status: string, emailUsed?: string) {
+    const extra = emailUsed === undefined ? {} : { emailUsed: emailUsed.trim() };
     setPendingKeys((p) => new Set(p).add(job.key));
-    setJobs((js) => js?.map((j) => (j.key === job.key ? { ...j, status } : j)) ?? js);
+    setJobs((js) => js?.map((j) => (j.key === job.key ? { ...j, status, ...extra } : j)) ?? js);
     try {
-      await mutate((s) => s.update(job, { ...draftOf(job), status }, true));
+      await mutate((s) => s.update(job, { ...draftOf(job), status, ...extra }, true));
       toast(`${job.role || job.employer}: ${status}.`);
     } catch (e) {
       handleError(e);
@@ -390,27 +408,15 @@ export default function App() {
 
   function quickStatus(job: Job, status: string) {
     if (job.list !== 'applied' && status === 'Applied') {
-      setConfirm({
-        title: 'Add it to Applied too?',
-        body: (
-          <>
-            You can copy <strong>{job.role || job.employer}</strong> into the Applied list with today’s date and a new Job ID, or
-            only change its status here.
-          </>
-        ),
-        confirmLabel: 'Add to Applied',
-        cancelLabel: 'Cancel',
-        onConfirm: () => void doMarkApplied(job),
-        extra: { label: 'Only change status', run: () => void setStatus(job, status) },
-      });
+      setApplying({ job, fromStatusMenu: true });
       return;
     }
     void setStatus(job, status);
   }
 
-  async function doMarkApplied(job: Job) {
+  async function doMarkApplied(job: Job, emailUsed?: string, appliedOn = todayISO()) {
     try {
-      const id = await mutate((s) => s.markApplied(job, todayISO()));
+      const id = await mutate((s) => s.markApplied(job, appliedOn, emailUsed));
       toast(`Added to Applied as ${id}.`, 'ok', {
         label: 'Open',
         run: () => {
@@ -424,18 +430,18 @@ export default function App() {
   }
 
   function askMarkApplied(job: Job) {
-    setConfirm({
-      title: 'Mark as applied today?',
-      body: (
-        <>
-          This adds <strong>{job.role || job.employer}</strong> to the Applied list with today’s date and a new Job ID, and sets
-          its status here to Applied.
-        </>
-      ),
-      confirmLabel: 'Mark as applied',
-      onConfirm: () => void doMarkApplied(job),
-    });
+    setApplying({ job, fromStatusMenu: false });
   }
+
+  /** Emails already used in the sheet, most used first, for the "which email" suggestions. */
+  const knownEmails = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const j of jobs ?? []) {
+      const e = j.emailUsed.trim();
+      if (e.includes('@') && e.length < 80) n.set(e, (n.get(e) ?? 0) + 1);
+    }
+    return [...n.keys()].sort((a, b) => n.get(b)! - n.get(a)!);
+  }, [jobs]);
 
   function askDelete(job: Job) {
     setConfirm({
@@ -546,7 +552,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (confirm || accountOpen) return;
+      if (confirm || accountOpen || applying) return;
       const t = e.target as HTMLElement;
       const typing = t.closest('input, textarea, select, [contenteditable="true"]');
       if (e.key === 'Escape') {
@@ -781,6 +787,25 @@ export default function App() {
         )}
       </div>
 
+      {applying && (
+        <ApplyDialog
+          job={applying.job}
+          emails={knownEmails}
+          onClose={() => setApplying(null)}
+          onAdd={(email) => {
+            setApplying(null);
+            void doMarkApplied(applying.job, email);
+          }}
+          onOnlyStatus={
+            applying.fromStatusMenu
+              ? (email) => {
+                  setApplying(null);
+                  void setStatus(applying.job, 'Applied', email);
+                }
+              : undefined
+          }
+        />
+      )}
       {confirm && (
         <Dialog
           title={confirm.title}

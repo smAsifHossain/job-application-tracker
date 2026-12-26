@@ -70,3 +70,10 @@ export const StarIcon = ({ filled, ...p }: P & { filled?: boolean }) => (
     <path d="M8 1.9l1.85 3.86 4.22.55-3.09 2.93.79 4.19L8 11.39 4.23 13.43l.79-4.19-3.09-2.93 4.22-.55z" />
   </svg>
 );
+
+export const PencilIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M10.5 2.5l3 3L6 13H3v-3z" />
+    <path d="M9 4l3 3" />
+  </svg>
+);

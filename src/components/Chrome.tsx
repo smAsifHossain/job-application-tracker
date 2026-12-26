@@ -284,6 +284,71 @@ export function Dialog({ title, children, actions, onClose }: {
   );
 }
 
+// ---------- "Which email did you use?" ----------
+
+/** Shown when a To apply job becomes Applied: asks for the email used, then copies it to Applied (or only changes the status). */
+export function ApplyDialog({ job, emails, onAdd, onOnlyStatus, onClose }: {
+  job: Job;
+  emails: string[];
+  onAdd: (email: string) => void;
+  /** Leave out to offer only "Mark as applied". */
+  onOnlyStatus?: (email: string) => void;
+  onClose: () => void;
+}) {
+  const looksLikeEmail = (e: string) => e.includes('@') && e.length < 80;
+  const [email, setEmail] = useState(() => (looksLikeEmail(job.emailUsed) ? job.emailUsed : emails[0] ?? ''));
+  const name = job.role || job.employer;
+  return (
+    <Dialog
+      title={onOnlyStatus ? 'Add it to the Applied list too?' : 'Mark as applied today?'}
+      onClose={onClose}
+      actions={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Cancel
+          </button>
+          {onOnlyStatus && (
+            <button type="button" className="btn" onClick={() => onOnlyStatus(email)}>
+              Only change status
+            </button>
+          )}
+          <button type="button" className="btn btn-primary" onClick={() => onAdd(email)}>
+            {onOnlyStatus ? 'Add to Applied' : 'Mark as applied'}
+          </button>
+        </>
+      }
+    >
+      <p>
+        This copies <strong>{name}</strong> into the Applied list with today’s date and a new Job ID, and sets its status here to
+        Applied.
+      </p>
+      <label className="field apply-email">
+        <span className="field-label">Which email did you apply with?</span>
+        <input
+          type="email"
+          list="apply-emails"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="you@example.com"
+          autoFocus
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              onAdd(email);
+            }
+          }}
+        />
+        <datalist id="apply-emails">
+          {emails.map((e) => (
+            <option key={e} value={e} />
+          ))}
+        </datalist>
+        <span className="field-hint">Saved in the Email used column. You can leave it blank.</span>
+      </label>
+    </Dialog>
+  );
+}
+
 // ---------- Toasts ----------
 
 export interface Toast {

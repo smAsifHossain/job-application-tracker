@@ -3,7 +3,7 @@ import { daysBetween, formatLong, todayISO } from '../lib/dates';
 import { computeDerived, emailLooksMisplaced, nextAppliedId, nextListId } from '../lib/derive';
 import { listDef } from '../lib/schema';
 import { draftOf, type Job, type JobDraft, type ListKind } from '../lib/types';
-import { ArrowLeftIcon, CloseIcon, ExternalIcon, FolderIcon } from './icons';
+import { ArrowLeftIcon, CloseIcon, ExternalIcon, FolderIcon, PencilIcon } from './icons';
 import { Linkified, StatusLabel, actionClass, hostOf, FavButton } from './ui';
 
 export type PanelState =
@@ -58,9 +58,15 @@ export function JobPanel(props: Props) {
   );
 }
 
-function PanelHeader({ kicker, onClose, onBack }: { kicker: ReactNode; onClose: () => void; onBack?: () => void }) {
+function PanelHeader({ kicker, onClose, onBack, onEdit, busy }: {
+  kicker: ReactNode;
+  onClose: () => void;
+  onBack?: () => void;
+  onEdit?: () => void;
+  busy?: boolean;
+}) {
   return (
-    <div className="panel-head">
+    <div className={onEdit ? 'panel-head has-edit' : 'panel-head'}>
       {onBack ? (
         <button type="button" className="btn btn-icon btn-ghost" onClick={onBack} aria-label="Back">
           <ArrowLeftIcon />
@@ -69,6 +75,12 @@ function PanelHeader({ kicker, onClose, onBack }: { kicker: ReactNode; onClose: 
         <span />
       )}
       <span className="panel-kicker mono">{kicker}</span>
+      {onEdit && (
+        <button type="button" className="btn btn-small" onClick={onEdit} disabled={busy} title="Edit (E)">
+          <PencilIcon width={13} height={13} />
+          Edit
+        </button>
+      )}
       <button type="button" className="btn btn-icon btn-ghost" onClick={onClose} aria-label="Close (Esc)">
         <CloseIcon />
       </button>
@@ -93,7 +105,7 @@ function View({ job, jobs, busy, onClose, onEdit, onDelete, onMarkApplied, onFav
 
   return (
     <>
-      <PanelHeader kicker={`${def.label} · ${job.id}`} onClose={onClose} />
+      <PanelHeader kicker={`${def.label} · ${job.id}`} onClose={onClose} onEdit={onEdit} busy={busy} />
       <div className="panel-body">
         <h2 className="panel-title">{job.employer || <span className="faint">No employer</span>}</h2>
         <p className="panel-role">{job.role || <span className="faint">No role</span>}</p>
@@ -124,51 +136,56 @@ function View({ job, jobs, busy, onClose, onEdit, onDelete, onMarkApplied, onFav
         )}
 
         <dl className="facts">
-          {(job.appliedOn || !todo) && (
-            <Fact label="Applied">{job.appliedOn ? formatLong(job.appliedOn) : <span className="faint">Not set</span>}</Fact>
-          )}
-          {job.followUpDue && (
-            <Fact label="Follow-up due">
-              {formatLong(job.followUpDue)}
-              {job.nextAction === 'Follow up now' && late > 0 && <span className="late"> · {late} days late</span>}
-            </Fact>
-          )}
-          {job.nextAction && (
-            <Fact label="Next action">
-              <span className={actionClass(job.nextAction)}>{job.nextAction}</span>
-            </Fact>
-          )}
-          {job.contact && (
-            <Fact label="Contact">
-              <Linkified text={job.contact} />
-            </Fact>
-          )}
-          {job.emailUsed && (
-            <Fact label="Email used">
-              {emailLooksMisplaced(job.emailUsed) ? (
-                <span className="warn-text">Looks like job duties were pasted here. Edit to move them.</span>
-              ) : (
-                job.emailUsed
-              )}
-            </Fact>
-          )}
-          {job.link && (
-            <Fact label="Posting">
+          <Fact label="Applied">{job.appliedOn ? formatLong(job.appliedOn) : <Unset />}</Fact>
+          <Fact label="Follow-up due">
+            {job.followUpDue ? formatLong(job.followUpDue) : <Unset />}
+            {job.nextAction === 'Follow up now' && late > 0 && <span className="late"> · {late} days late</span>}
+            {job.followUpManual && <span className="typed-tag">set by hand</span>}
+          </Fact>
+          <Fact label="Next action">
+            {job.nextAction ? <span className={actionClass(job.nextAction)}>{job.nextAction}</span> : <Unset />}
+            {job.nextActionManual && <span className="typed-tag">set by hand</span>}
+          </Fact>
+          <Fact label="Contact">{job.contact ? <Linkified text={job.contact} /> : <Unset />}</Fact>
+          <Fact label="Email used">
+            {!job.emailUsed ? (
+              <Unset />
+            ) : emailLooksMisplaced(job.emailUsed) ? (
+              <span className="warn-text">Looks like job duties were pasted here. Edit to move them.</span>
+            ) : (
+              job.emailUsed
+            )}
+          </Fact>
+          <Fact label="Posting">
+            {job.link ? (
               <a href={job.link} target="_blank" rel="noreferrer" className="break">
                 {hostOf(job.link)}
               </a>
-            </Fact>
-          )}
+            ) : (
+              <Unset />
+            )}
+          </Fact>
+          <Fact label="Drive folder">
+            {job.driveLink ? (
+              <a href={job.driveLink} target="_blank" rel="noreferrer" className="break">
+                {hostOf(job.driveLink)}
+              </a>
+            ) : (
+              <Unset />
+            )}
+          </Fact>
         </dl>
 
-        {job.duties && (
-          <section className="prose-block">
-            <h3>Duties and requirements</h3>
+        <section className="prose-block">
+          <h3>Duties and requirements</h3>
+          {job.duties ? (
             <p className="prose">
               <Linkified text={job.duties} />
             </p>
-          </section>
-        )}
+          ) : (
+            <p className="faint">None yet.</p>
+          )}
+        </section>
         {job.emailUsed && emailLooksMisplaced(job.emailUsed) && (
           <section className="prose-block">
             <h3>In the “Email used” column</h3>
@@ -204,6 +221,8 @@ function View({ job, jobs, busy, onClose, onEdit, onDelete, onMarkApplied, onFav
   );
 }
 
+const Unset = () => <span className="faint">Not set</span>;
+
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="fact">
@@ -228,6 +247,10 @@ function Form({ state, job, jobs, list, busy, onClose, onCancelEdit, onSave, onD
             role: '',
             status: def.defaultStatus,
             appliedOn: list === 'applied' ? todayISO() : '',
+            followUpDue: '',
+            nextAction: '',
+            favourite: false,
+            driveLink: '',
             link: '',
             contact: '',
             emailUsed: '',
@@ -255,10 +278,18 @@ function Form({ state, job, jobs, list, busy, onClose, onCancelEdit, onSave, onD
 
   const set = <K extends keyof JobDraft>(k: K, v: JobDraft[K]) => setD((p) => ({ ...p, [k]: v }));
   const preview = computeDerived(draft.status, draft.appliedOn, draft.role);
-  const emails = useMemo(
-    () => [...new Set(jobs.map((j) => j.emailUsed).filter((e) => e.includes('@') && e.length < 80))],
-    [jobs],
-  );
+  // A To apply job switching to Applied: ask which email it went from, right under the status.
+  const becameApplied = list !== 'applied' && draft.status === 'Applied' && initial.status !== 'Applied';
+  const [typedDue, setTypedDue] = useState(!!initial.followUpDue);
+  const [typedNext, setTypedNext] = useState(!!initial.nextAction);
+  const emails = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const j of jobs) {
+      const e = j.emailUsed.trim();
+      if (e.includes('@') && e.length < 80) n.set(e, (n.get(e) ?? 0) + 1);
+    }
+    return [...n.keys()].sort((a, b) => n.get(b)! - n.get(a)!);
+  }, [jobs]);
   const statusOptions = def.statuses.includes(draft.status) || !draft.status ? def.statuses : [draft.status, ...def.statuses];
   const idClash = !!draft.id && sameList.some((j) => j.id === draft.id);
   const missingRole = !draft.role.trim();
@@ -286,9 +317,26 @@ function Form({ state, job, jobs, list, busy, onClose, onCancelEdit, onSave, onD
         <Field label="Role" error={showErrors && missingRole ? 'Add a role. The sheet’s formulas need it.' : undefined}>
           <input value={d.role} onChange={(e) => set('role', e.target.value)} autoComplete="off" />
         </Field>
+        <div className="field-fav">
+          <FavButton on={d.favourite} label={d.role || d.employer || 'this job'} onToggle={() => set('favourite', !d.favourite)} withText />
+        </div>
         <div className="field-row two">
           <Field label="Status">
-            <select value={draft.status} onChange={(e) => set('status', e.target.value)}>
+            <select
+              value={draft.status}
+              onChange={(e) => {
+                const status = e.target.value;
+                setD((p) => {
+                  const next = { ...p, status };
+                  // A To apply job just applied for: today's date and the usual email, unless already filled in.
+                  if (list !== 'applied' && status === 'Applied' && initial.status !== 'Applied') {
+                    if (!p.appliedOn) next.appliedOn = todayISO();
+                    if (!p.emailUsed.trim()) next.emailUsed = emails[0] ?? '';
+                  }
+                  return next;
+                });
+              }}
+            >
               {statusOptions.map((s) => (
                 <option key={s}>{s}</option>
               ))}
@@ -298,17 +346,46 @@ function Form({ state, job, jobs, list, busy, onClose, onCancelEdit, onSave, onD
             <input type="date" value={d.appliedOn} onChange={(e) => set('appliedOn', e.target.value)} />
           </Field>
         </div>
-        {list === 'applied' && (
-          <p className="hint">
-            {preview.followUpDue ? (
-              <>
-                Follow-up due <strong>{formatLong(preview.followUpDue)}</strong> (7 business days after applying; the sheet works this out).
-              </>
-            ) : (
-              <>No follow-up date: the sheet sets one only when the status is Applied and there’s an applied date.</>
-            )}
-          </p>
+        {becameApplied && (
+          <Field label="Which email did you apply with?" hint="Saved in the Email used column.">
+            <input className="field-emph" list="emails-used" value={d.emailUsed} onChange={(e) => set('emailUsed', e.target.value)} />
+          </Field>
         )}
+        <div className="field-row two">
+          <Field label="Follow-up due">
+            {typedDue ? (
+              <input type="date" value={d.followUpDue} onChange={(e) => set('followUpDue', e.target.value)} />
+            ) : (
+              <input disabled value={preview.followUpDue ? formatLong(preview.followUpDue) : 'None'} />
+            )}
+            <AutoToggle
+              typed={typedDue}
+              onChange={(on) => {
+                setTypedDue(on);
+                set('followUpDue', on ? d.followUpDue || preview.followUpDue || todayISO() : '');
+              }}
+            />
+          </Field>
+          <Field label="Next action">
+            {typedNext ? (
+              <input list="next-actions" value={d.nextAction} onChange={(e) => set('nextAction', e.target.value)} />
+            ) : (
+              <input disabled value={preview.nextAction || 'None'} />
+            )}
+            <AutoToggle
+              typed={typedNext}
+              onChange={(on) => {
+                setTypedNext(on);
+                set('nextAction', on ? d.nextAction || preview.nextAction : '');
+              }}
+            />
+            <datalist id="next-actions">
+              {NEXT_ACTIONS.map((a) => (
+                <option key={a} value={a} />
+              ))}
+            </datalist>
+          </Field>
+        </div>
         <Field
           label="Job ID"
           error={showErrors && idClash ? 'Another row already uses this Job ID.' : undefined}
@@ -327,12 +404,15 @@ function Form({ state, job, jobs, list, busy, onClose, onCancelEdit, onSave, onD
         <Field label="Posting link">
           <input type="url" inputMode="url" placeholder="https://" value={d.link} onChange={(e) => set('link', e.target.value)} />
         </Field>
+        <Field label="Drive folder link" hint="The Job ID in the sheet links here.">
+          <input type="url" inputMode="url" placeholder="https://drive.google.com/…" value={d.driveLink} onChange={(e) => set('driveLink', e.target.value)} />
+        </Field>
         <div className="field-row two">
           <Field label="Contact info">
             <input value={d.contact} onChange={(e) => set('contact', e.target.value)} />
           </Field>
           <Field label="Email used">
-            <input list="emails-used" value={d.emailUsed} onChange={(e) => set('emailUsed', e.target.value)} />
+            <input list="emails-used" value={d.emailUsed} onChange={(e) => set('emailUsed', e.target.value)} disabled={becameApplied} />
             <datalist id="emails-used">
               {emails.map((e) => (
                 <option key={e} value={e} />
@@ -370,6 +450,27 @@ function Form({ state, job, jobs, list, busy, onClose, onCancelEdit, onSave, onD
         {dirty && <span className="faint small">Unsaved changes</span>}
       </div>
     </form>
+  );
+}
+
+const NEXT_ACTIONS = ['Follow up now', 'Follow-up scheduled', 'Await response', 'Reply to follow-up', 'Prepare for interview', 'Closed'];
+
+/** Switches a formula column between "the sheet works it out" and a value typed by hand. */
+function AutoToggle({ typed, onChange }: { typed: boolean; onChange: (typed: boolean) => void }) {
+  return (
+    <span className="auto-toggle">
+      {typed ? 'Typed by hand. ' : 'Worked out by the sheet. '}
+      <button
+        type="button"
+        className="link-btn"
+        onClick={(e) => {
+          e.preventDefault();
+          onChange(!typed);
+        }}
+      >
+        {typed ? 'Use the formula' : 'Set it yourself'}
+      </button>
+    </span>
   );
 }
 

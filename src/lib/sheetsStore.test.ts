@@ -155,6 +155,7 @@ const F_DUE = (r: number) => `=IF(AND($C${r}<>"",$D${r}="Applied",COUNT($E${r})=
 const F_NEXT = (r: number) => `=IF($C${r}="","",IF($D${r}="Applied","Follow up now",""))`;
 const DEC_8 = 46364;
 const DEC_10 = 46366;
+const isoSerial = (iso: string) => Math.round((Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) - Date.UTC(1899, 11, 30)) / 86_400_000);
 
 function appRow(r: number, id: Cell, emp: string, role: string, status: string, applied: number | null, link: Cell): Cell[] {
   return [id, { v: emp }, { v: role }, { v: status }, applied ? { v: applied, date: true } : { date: true }, { f: F_DUE(r), date: true }, { f: F_NEXT(r) }, link, {}, { v: 'me@example.com' }, { v: 'Duties' }, { v: 'Notes' }];
@@ -353,6 +354,41 @@ describe('SheetsStore', () => {
     await store.markApplied(find(jobs, 'Delta'), '2026-12-10');
     const after = await store.load();
     expect(after.find((j) => j.list === 'applied' && j.employer === 'Delta')?.favourite).toBe(true);
+  });
+
+  it('lets you type over the follow-up formula, and puts the formula back when cleared', async () => {
+    const jobs = await store.load();
+    const acme = find(jobs, 'Acme');
+    expect(acme.followUpManual).toBe(false);
+    await store.update(acme, { ...draftOf(acme), followUpDue: '2026-12-20', nextAction: 'Call Sam' });
+    expect(cell('Applications', 2, 5)).toMatchObject({ v: isoSerial('2026-12-20') });
+    expect(cell('Applications', 2, 5)?.f).toBeUndefined();
+    expect(cell('Applications', 2, 6)?.v).toBe('Call Sam');
+    const typed = find(await store.load(), 'Acme');
+    expect(typed).toMatchObject({ followUpDue: '2026-12-20', followUpManual: true, nextAction: 'Call Sam', nextActionManual: true });
+    await store.update(typed, { ...draftOf(typed), followUpDue: '', nextAction: '' });
+    expect(cell('Applications', 2, 5)?.f).toBe(F_DUE(2));
+    expect(cell('Applications', 2, 6)?.f).toBe(F_NEXT(2));
+    expect(find(await store.load(), 'Acme')).toMatchObject({ followUpManual: false, nextActionManual: false });
+  });
+
+  it('edits the Drive folder link behind the Job ID, and the star, from the form', async () => {
+    const jobs = await store.load();
+    const beta = find(jobs, 'Beta');
+    await store.update(beta, { ...draftOf(beta), driveLink: 'https://drive.example/new', favourite: true });
+    expect(cell('Applications', 3, 0)?.f).toBe('=HYPERLINK("https://drive.example/new","12-08-2026-2")');
+    expect(find(await store.load(), 'Beta')).toMatchObject({ driveLink: 'https://drive.example/new', favourite: true });
+    const acme = find(jobs, 'Acme');
+    await store.update(acme, { ...draftOf(acme), driveLink: '' });
+    expect(cell('Applications', 2, 0)?.v).toBe('12-08-2026-1');
+  });
+
+  it('records the email used when a To apply job is marked as applied', async () => {
+    const jobs = await store.load();
+    await store.markApplied(find(jobs, 'Delta'), '2026-12-10', 'me@work.example');
+    expect(cell('Applications', 5, 9)?.v).toBe('me@work.example');
+    expect(cell('Explore', 3, 8)?.v).toBe('me@work.example');
+    expect(cell('Applications', 5, 5)?.f).toBe(F_DUE(5)); // the formula decides the new row's follow-up
   });
 
   it('deletes the right row', async () => {
