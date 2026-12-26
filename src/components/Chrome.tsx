@@ -9,7 +9,26 @@ import type { Profile } from '../lib/api';
 
 // ---------- Top bar ----------
 
+export type Tracker = 'jobs' | 'phd';
+
+/** Jobs | PhD: two separate trackers, each with its own sheet. */
+export function TrackerSwitch({ value, onChange }: { value: Tracker; onChange: (t: Tracker) => void }) {
+  return (
+    <div className="tracker-switch" role="group" aria-label="Tracker">
+      {(['jobs', 'phd'] as const).map((t) => (
+        <button key={t} type="button" aria-pressed={value === t} className={value === t ? 'is-on' : undefined} onClick={() => onChange(t)}>
+          {t === 'jobs' ? 'Jobs' : 'PhD'}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function TopBar(props: {
+  tracker: Tracker;
+  onTracker: (t: Tracker) => void;
+  /** Tabs for the PhD tracker; the job tracker's list tabs when left out. */
+  nav?: ReactNode;
   list: ListKind;
   dashboard: boolean;
   onDashboard: () => void;
@@ -56,6 +75,7 @@ export function TopBar(props: {
           <span className="brand-mark" aria-hidden />
           <span className="brand-name">Job Ledger</span>
         </button>
+        <TrackerSwitch value={props.tracker} onChange={props.onTracker} />
         <div className="topbar-actions">
           <button type="button" className="sync" onClick={props.onRefresh} disabled={props.syncing} title="Reload from the sheet">
             <RefreshIcon className={props.syncing ? 'spin' : undefined} />
@@ -84,6 +104,7 @@ export function TopBar(props: {
           </button>
         </div>
       </div>
+      {props.nav ?? (
       <nav className="tabs" aria-label="Lists">
         <button
           type="button"
@@ -108,6 +129,7 @@ export function TopBar(props: {
           </button>
         ))}
       </nav>
+      )}
     </header>
   );
 }

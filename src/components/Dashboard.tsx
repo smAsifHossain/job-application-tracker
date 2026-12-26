@@ -56,7 +56,7 @@ interface Tip {
   label: string;
 }
 
-function useTip() {
+export function useTip() {
   const [tip, setTip] = useState<Tip | null>(null);
   /** Props that show `value` (strong) and `label` over the element on hover and on keyboard focus. */
   const bind = (value: string, label: string) => {
@@ -80,11 +80,11 @@ function useTip() {
   return { bind, node };
 }
 
-type Bind = ReturnType<typeof useTip>['bind'];
+export type Bind = ReturnType<typeof useTip>['bind'];
 
 // ---------- pieces ----------
 
-function Card({
+export function Card({
   title,
   sub,
   actions,
@@ -111,7 +111,7 @@ function Card({
   );
 }
 
-function Tile({
+export function Tile({
   label,
   value,
   note,
@@ -317,7 +317,7 @@ function MonthCalendar({
   );
 }
 
-function Activity({ applied, today, bind }: { applied: Job[]; today: string; bind: Bind }) {
+export function Activity({ applied, today, bind }: { applied: Pick<Job, 'appliedOn'>[]; today: string; bind: Bind }) {
   const days = useMemo(() => perDay(applied), [applied]);
   const years = useMemo(() => activeYears(days, today), [days, today]);
   const [mode, setMode] = useState<'year' | 'month'>('year');
@@ -433,7 +433,7 @@ function Activity({ applied, today, bind }: { applied: Job[]; today: string; bin
 
 // ---------- applications per month ----------
 
-function PerMonth({ applied, today, bind }: { applied: Job[]; today: string; bind: Bind }) {
+export function PerMonth({ applied, today, bind }: { applied: Pick<Job, 'appliedOn'>[]; today: string; bind: Bind }) {
   const data = useMemo(() => perMonth(perDay(applied), today, 12), [applied, today]);
   const [table, setTable] = useState(false);
   const max = Math.max(1, ...data.map((d) => d.count));
@@ -530,16 +530,18 @@ function niceTicks(max: number): number[] {
 
 // ---------- bars with a name, a bar and a number ----------
 
-function MeterList({
+export function MeterList({
   rows,
   total,
   onPick,
   bind,
+  unit = 'application',
 }: {
   rows: { key: string; label: ReactNode; text: string; count: number }[];
   total: number;
   onPick?: (key: string) => void;
   bind: Bind;
+  unit?: string;
 }) {
   const max = Math.max(1, ...rows.map((r) => r.count));
   return (
@@ -560,7 +562,7 @@ function MeterList({
             <span className="meter-share mono">{pct(r.count, total)}</span>
           </>
         );
-        const tip = bind(plural(r.count, 'application'), `${r.text} · ${pct(r.count, total)} of ${fmt(total)}`);
+        const tip = bind(plural(r.count, unit), `${r.text} · ${pct(r.count, total)} of ${fmt(total)}`);
         return (
           <li key={r.key}>
             {onPick && r.count > 0 ? (
@@ -579,7 +581,7 @@ function MeterList({
   );
 }
 
-const statusRows = (counts: StatusCount[]) =>
+export const statusRows = (counts: StatusCount[]) =>
   counts.map((c) => ({
     key: c.status,
     text: c.status,

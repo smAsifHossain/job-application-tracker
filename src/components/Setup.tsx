@@ -235,8 +235,12 @@ function CopyRobot() {
 }
 
 /** Link a Google Sheet to the account: open or make one, share it with the robot, paste the link. */
-export function ConnectSheet({ profile, onConnect, onCancel, onLogOut, onHome, error, busy }: {
+export function ConnectSheet({ profile, onConnect, onCancel, onLogOut, onHome, error, busy, phd, cancelLabel, extra }: {
   profile: Profile | null;
+  /** Connecting the separate PhD tracker sheet. */
+  phd?: boolean;
+  cancelLabel?: string;
+  extra?: ReactNode;
   onConnect: (sheetId: string) => void;
   onCancel?: () => void;
   onLogOut: () => void;
@@ -249,8 +253,20 @@ export function ConnectSheet({ profile, onConnect, onCancel, onLogOut, onHome, e
   const bad = !!link.trim() && !id;
   return (
     <Card onHome={onHome} wide>
-      <h1 className="setup-title">{profile ? `Hi ${profile.name.split(' ')[0]}, connect your sheet.` : 'Connect your sheet.'}</h1>
-      <p className="muted">Your applications live in a Google Sheet that you own. This takes about a minute, once.</p>
+      {phd ? (
+        <>
+          <h1 className="setup-title">Connect your PhD tracker sheet.</h1>
+          <p className="muted">
+            PhD applications get their own sheet, kept apart from your job applications. Switch between the two with Jobs and PhD at the
+            top.
+          </p>
+        </>
+      ) : (
+        <>
+          <h1 className="setup-title">{profile ? `Hi ${profile.name.split(' ')[0]}, connect your sheet.` : 'Connect your sheet.'}</h1>
+          <p className="muted">Your applications live in a Google Sheet that you own. This takes about a minute, once.</p>
+        </>
+      )}
       <ol className="connect-steps">
         <li>
           <span className="connect-num mono">1</span>
@@ -264,7 +280,10 @@ export function ConnectSheet({ profile, onConnect, onCancel, onLogOut, onHome, e
               <a href="https://drive.google.com" target="_blank" rel="noreferrer">
                 Google Drive <ExternalIcon />
               </a>
-              . A blank sheet is fine: Job Ledger adds the Applications, Explore and Explore-academia tabs for you.
+              .{' '}
+              {phd
+                ? 'Use a tab with columns such as ID, Institution, Position, Application Status and Deadline. A blank sheet is fine: Job Ledger adds a Positions tab with those columns. Other tabs, like a dashboard, are left alone.'
+                : 'A blank sheet is fine: Job Ledger adds the Applications, Explore and Explore-academia tabs for you.'}
             </p>
           </div>
         </li>
@@ -306,9 +325,10 @@ export function ConnectSheet({ profile, onConnect, onCancel, onLogOut, onHome, e
       </ol>
       <div className="setup-alt">
         {profile && <span className="muted">Logged in as {profile.username}.</span>}
+        {extra}
         {onCancel ? (
           <button type="button" className="link-btn" onClick={onCancel}>
-            Keep my current sheet
+            {cancelLabel ?? 'Keep my current sheet'}
           </button>
         ) : (
           <button type="button" className="link-btn" onClick={onLogOut}>
@@ -320,10 +340,12 @@ export function ConnectSheet({ profile, onConnect, onCancel, onLogOut, onHome, e
   );
 }
 
-export function AccountDialog({ demo, profile, sheet, onClose, onLogOut, onChangeSheet, onDemo, onSignUp, onLogIn, onResetDemo }: {
+export function AccountDialog({ demo, profile, sheet, phdSheet, onChangePhdSheet, onClose, onLogOut, onChangeSheet, onDemo, onSignUp, onLogIn, onResetDemo }: {
   demo: boolean;
   profile: Profile | null;
   sheet: SheetRef | null;
+  phdSheet?: SheetRef | null;
+  onChangePhdSheet?: () => void;
   onClose: () => void;
   onLogOut: () => void;
   onChangeSheet: () => void;
@@ -374,17 +396,31 @@ export function AccountDialog({ demo, profile, sheet, onClose, onLogOut, onChang
           )}
           {sheet && (
             <div className="sheet-ref">
-              <span className="field-label">Your tracker sheet</span>
+              <span className="field-label">Job tracker sheet</span>
               <a href={sheetUrl(sheet.id)} target="_blank" rel="noreferrer" className="sheet-link">
                 {sheet.title}
                 <ExternalIcon />
               </a>
             </div>
           )}
+          {phdSheet && (
+            <div className="sheet-ref">
+              <span className="field-label">PhD tracker sheet</span>
+              <a href={sheetUrl(phdSheet.id)} target="_blank" rel="noreferrer" className="sheet-link">
+                {phdSheet.title}
+                <ExternalIcon />
+              </a>
+            </div>
+          )}
           <div className="settings-row">
             <button type="button" className="link-btn" onClick={onChangeSheet}>
-              Connect a different sheet
+              Connect a different job sheet
             </button>
+            {onChangePhdSheet && (
+              <button type="button" className="link-btn" onClick={onChangePhdSheet}>
+                {phdSheet ? 'Connect a different PhD sheet' : 'Connect a PhD sheet'}
+              </button>
+            )}
             <button type="button" className="link-btn" onClick={onDemo}>
               Look at sample data
             </button>

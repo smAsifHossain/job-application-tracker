@@ -125,7 +125,7 @@ export function headline(applied: Job[], todo: Job[], today: string): Headline {
 // ---------- over time ----------
 
 /** Applications per day, keyed by ISO date. Rows without a valid date are left out. */
-export function perDay(applied: Job[]): Map<string, number> {
+export function perDay(applied: Pick<Job, 'appliedOn'>[]): Map<string, number> {
   const m = new Map<string, number>();
   for (const j of applied) if (VALID.test(j.appliedOn)) m.set(j.appliedOn, (m.get(j.appliedOn) ?? 0) + 1);
   return m;

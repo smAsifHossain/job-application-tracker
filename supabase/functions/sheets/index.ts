@@ -4,8 +4,8 @@
 //    browsers get a random session token, of which only a hash is stored.
 // 2. Sheets: a logged-in user reads and writes their own tracker sheet. The sheet is
 //    shared with the app's Google service account ("robot"), and this function is the
-//    only place that holds the robot's key. Each account can open exactly one sheet: the
-//    one it connected. A sheet can belong to only one account.
+//    only place that holds the robot's key. Each account opens only the sheets it connected:
+//    one per tracker (jobs, and optionally PhD). A sheet belongs to one account and tracker.
 //
 // Secrets (Supabase → Edge Functions → Secrets):
 //   GOOGLE_SERVICE_ACCOUNT  the robot's JSON key, pasted whole
@@ -64,11 +64,22 @@ function ensureSchema() {
         )`;
       await tx`
         create table if not exists job_ledger.trackers (
-          user_id uuid primary key references job_ledger.users on delete cascade,
+          user_id uuid not null references job_ledger.users on delete cascade,
+          kind text not null default 'jobs',
           sheet_id text not null unique,
           sheet_title text not null default '',
-          created_at timestamptz not null default now()
+          created_at timestamptz not null default now(),
+          primary key (user_id, kind)
         )`;
+      // Older installs had one tracker per account: add the kind and widen the key.
+      await tx`alter table job_ledger.trackers add column if not exists kind text not null default 'jobs'`;
+      const [pk] = await tx`
+        select array_length(conkey, 1) as n from pg_constraint
+        where conrelid = 'job_ledger.trackers'::regclass and contype = 'p'`;
+      if (pk && Number(pk.n) === 1) {
+        await tx`alter table job_ledger.trackers drop constraint trackers_pkey`;
+        await tx`alter table job_ledger.trackers add primary key (user_id, kind)`;
+      }
     })
     .catch((e) => {
       schemaReady = null;
@@ -237,6 +248,9 @@ function sheets(path: string, method = 'GET', body?: unknown) {
 // ---------- requests ----------
 
 const SHEET_ID = /^[A-Za-z0-9_-]{20,100}$/;
+type Kind = 'jobs' | 'phd';
+const kindOf = (v: unknown): Kind => (v === 'phd' ? 'phd' : 'jobs');
+const KIND_NAME: Record<Kind, string> = { jobs: 'job tracker', phd: 'PhD tracker' };
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -247,6 +261,7 @@ Deno.serve(async (req) => {
     const input = (await req.json()) as Record<string, unknown> & {
       action?: string;
       sheetId?: string;
+      tracker?: string;
       path?: string;
       method?: string;
       body?: unknown;
@@ -266,9 +281,15 @@ Deno.serve(async (req) => {
     }
     if (input.action === 'password') return await changePassword(user, input);
 
+    const kind = kindOf(input.tracker);
+
     if (input.action === 'get') {
-      const [row] = await sql`select sheet_id, sheet_title from job_ledger.trackers where user_id = ${userId}`;
-      return json({ sheet: row ? { id: row.sheet_id, title: row.sheet_title } : null, robot: serviceAccount().client_email });
+      const rows = await sql`select kind, sheet_id, sheet_title from job_ledger.trackers where user_id = ${userId}`;
+      const ref = (k: Kind) => {
+        const r = rows.find((x) => x.kind === k);
+        return r ? { id: r.sheet_id, title: r.sheet_title } : null;
+      };
+      return json({ sheet: ref(kind), trackers: { jobs: ref('jobs'), phd: ref('phd') }, robot: serviceAccount().client_email });
     }
 
     if (input.action === 'connect') {
@@ -288,22 +309,25 @@ Deno.serve(async (req) => {
       if (!canEdit) {
         return fail(`Job Ledger can see that sheet but can’t edit it. Share it with ${serviceAccount().client_email} as an Editor, then try again.`);
       }
-      const [owner] = await sql`select user_id from job_ledger.trackers where sheet_id = ${id}`;
+      const [owner] = await sql`select user_id, kind from job_ledger.trackers where sheet_id = ${id}`;
       if (owner && owner.user_id !== userId) return fail('That sheet is already connected to another Job Ledger account.', 409);
+      if (owner && owner.kind !== kind) {
+        return fail(`That sheet is already your ${KIND_NAME[owner.kind as Kind]}. Use a separate sheet for each tracker.`, 409);
+      }
       await sql`
-        insert into job_ledger.trackers (user_id, sheet_id, sheet_title) values (${userId}, ${id}, ${title})
-        on conflict (user_id) do update set sheet_id = excluded.sheet_id, sheet_title = excluded.sheet_title`;
+        insert into job_ledger.trackers (user_id, kind, sheet_id, sheet_title) values (${userId}, ${kind}, ${id}, ${title})
+        on conflict (user_id, kind) do update set sheet_id = excluded.sheet_id, sheet_title = excluded.sheet_title`;
       return json({ sheet: { id, title } });
     }
 
     if (input.action === 'disconnect') {
-      await sql`delete from job_ledger.trackers where user_id = ${userId}`;
+      await sql`delete from job_ledger.trackers where user_id = ${userId} and kind = ${kind}`;
       return json({ ok: true });
     }
 
     if (input.action === 'sheets') {
-      const [row] = await sql`select sheet_id from job_ledger.trackers where user_id = ${userId}`;
-      if (!row) return fail('Connect your sheet first.', 409);
+      const [row] = await sql`select sheet_id from job_ledger.trackers where user_id = ${userId} and kind = ${kind}`;
+      if (!row) return fail(`Connect your ${KIND_NAME[kind]} sheet first.`, 409);
       const id: string = row.sheet_id;
       const path = String(input.path ?? '');
       // Only this account's own sheet, and only the calls the app makes.

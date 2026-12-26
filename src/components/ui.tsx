@@ -14,13 +14,18 @@ export function toneOf(status: string): Tone {
     case 'Follow-up sent':
     case 'Follow-up email not found':
     case 'In progress':
+    case 'Preparing':
+    case 'Under Review':
+    case 'Waitlisted':
       return 'wait';
     case 'Follow-up reply received':
     case 'Interviewing':
+    case 'Interview':
       return 'reply';
     case 'Rejected':
       return 'bad';
     case 'To apply':
+    case 'Need to Apply':
       return 'todo';
     default:
       return 'muted';

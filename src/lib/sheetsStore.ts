@@ -14,7 +14,7 @@ import {
   type ListKind,
 } from './types';
 
-interface CellData {
+export interface CellData {
   formattedValue?: string;
   hyperlink?: string;
   effectiveValue?: { numberValue?: number; stringValue?: string; boolValue?: boolean };
@@ -41,14 +41,14 @@ type CellValue = { stringValue: string } | { numberValue: number } | { formulaVa
 
 const norm = (s: unknown) => String(s ?? '').trim().toLowerCase();
 const clean = (s: string) => s.replace(/\r\n/g, '\n').trim();
-const quoteTab = (t: string) => `'${t.replace(/'/g, "''")}'`;
-const esc = (s: string) => s.replace(/"/g, '""');
+export const quoteTab = (t: string) => `'${t.replace(/'/g, "''")}'`;
+export const esc = (s: string) => s.replace(/"/g, '""');
 const unesc = (s: string) => s.replace(/""/g, '"');
 const HYPERLINK_URL = /^=\s*HYPERLINK\(\s*"((?:[^"]|"")*)"/i;
 const HYPERLINK_LABEL = /,\s*"((?:[^"]|"")*)"\s*\)\s*$/;
 
 /** Text of a cell from the values API; for =HYPERLINK(url,"label") formulas, the label. */
-function cellText(v: unknown): string {
+export function cellText(v: unknown): string {
   if (v == null) return '';
   const s = String(v);
   if (s.startsWith('=')) {
@@ -58,7 +58,7 @@ function cellText(v: unknown): string {
   return s;
 }
 
-function dateOf(c?: CellData): string {
+export function dateOf(c?: CellData): string {
   const n = c?.effectiveValue?.numberValue;
   if (typeof n === 'number') return serialToISO(n);
   return parseLooseDate(c?.formattedValue ?? '');
@@ -75,7 +75,7 @@ function typedOver(c?: CellData): boolean {
   return !!(c?.formattedValue ?? '').trim() && !c?.userEnteredValue?.formulaValue;
 }
 
-function linkOf(c: CellData | undefined, allowPlainUrl = true): string {
+export function linkOf(c: CellData | undefined, allowPlainUrl = true): string {
   if (!c) return '';
   if (c.hyperlink) return c.hyperlink;
   const f = c.userEnteredValue?.formulaValue?.match(HYPERLINK_URL);

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ApplyDialog, Dialog, Summary, Toasts, Toolbar, TopBar, type Toast } from './components/Chrome';
+import { ApplyDialog, Dialog, Summary, Toasts, Toolbar, TopBar, type Toast, type Tracker } from './components/Chrome';
+import { PhdApp, usePhdSheet } from './components/PhdApp';
+import { PhdDemoStore } from './lib/phdStore';
 import { JobPanel, type PanelState } from './components/JobPanel';
 import { Dashboard } from './components/Dashboard';
 import { JobTable } from './components/JobTable';
@@ -33,6 +35,10 @@ const byList = <T,>(make: (l: ListKind) => T) =>
 
 export default function App() {
   const [config, setConfig] = useState<AppConfig>(loadConfig);
+  /** Jobs or PhD: two trackers, each with its own sheet. */
+  const [tracker, setTrackerState] = useState<Tracker>(() => (localStorage.getItem('jl.tracker') === 'phd' ? 'phd' : 'jobs'));
+  /** Bumped to reload the PhD tracker from scratch (after resetting sample data). */
+  const [phdEpoch, setPhdEpoch] = useState(0);
   // Account (username + password). A saved login is used right away and checked in the background.
   const [profile, setProfile] = useState<Profile | null>(() => (backendReady() ? savedProfile() : null));
   const [session, setSession] = useState<'in' | 'out'>(() => (profile ? 'in' : 'out'));
@@ -47,6 +53,7 @@ export default function App() {
   const [sheetBusy, setSheetBusy] = useState(false);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const lookedUp = useRef(false);
+  const phd = usePhdSheet(config.mode === 'sheets' && session === 'in' && tracker === 'phd', session === 'in' ? profile?.username ?? '' : '');
 
   const store = useMemo<DataStore | null>(() => {
     if (config.mode === 'demo') return new DemoStore();
@@ -140,7 +147,7 @@ export default function App() {
 
   // Background sync: every 30 s while the page is visible, and on coming back to it.
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || tracker !== 'jobs') return;
     const tick = () => {
       if (document.visibilityState === 'visible' && !busyRef.current) void refresh({ silent: true });
     };
@@ -153,7 +160,7 @@ export default function App() {
       clearInterval(t);
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [ready, refresh, lastSync]);
+  }, [ready, refresh, lastSync, tracker]);
 
   // Keep track of the logged-in account. Sessions last 90 days from the last visit.
   useEffect(() => {
@@ -552,7 +559,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (confirm || accountOpen || applying) return;
+      if (confirm || accountOpen || applying || tracker === 'phd') return;
       const t = e.target as HTMLElement;
       const typing = t.closest('input, textarea, select, [contenteditable="true"]');
       if (e.key === 'Escape') {
@@ -578,6 +585,16 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  const switchTracker = (t: Tracker) =>
+    guard(() => {
+      setTrackerState(t);
+      localStorage.setItem('jl.tracker', t);
+      setPanel(null);
+      setDirty(false);
+      window.scrollTo(0, 0);
+      if (t === 'jobs' && ready) void refresh({ silent: true });
+    });
+
   // ---------- screens ----------
 
   const settings = accountOpen && (
@@ -585,6 +602,12 @@ export default function App() {
       demo={config.mode === 'demo'}
       profile={profile}
       sheet={sheet}
+      phdSheet={phd.sheet}
+      onChangePhdSheet={() => {
+        setAccountOpen(false);
+        phd.setChanging(true);
+        switchTracker('phd');
+      }}
       onClose={() => setAccountOpen(false)}
       onLogOut={() => void doLogOut()}
       onChangeSheet={() => {
@@ -597,6 +620,8 @@ export default function App() {
       onLogIn={() => (authed ? enter('sheets') : openAuth('login'))}
       onResetDemo={() => {
         DemoStore.reset();
+        PhdDemoStore.reset();
+        setPhdEpoch((n) => n + 1);
         setAccountOpen(false);
         void refresh();
         toast('Sample data reset.');
@@ -644,6 +669,51 @@ export default function App() {
         />
       );
     }
+  }
+
+  if (tracker === 'phd') {
+    const demo = config.mode === 'demo';
+    if (!demo && (!phd.sheet || phd.changing)) {
+      if (!phd.changing && phd.lookup !== 'none') return loadingCard('Finding your PhD tracker…');
+      return (
+        <>
+          <ConnectSheet
+            phd
+            profile={profile}
+            busy={phd.busy}
+            error={phd.error}
+            onConnect={(id) =>
+              void phd.connect(id).then((s) => {
+                if (s) toast(`Connected “${s.title}” as your PhD tracker.`);
+              })
+            }
+            onCancel={phd.changing && phd.sheet ? () => phd.setChanging(false) : () => switchTracker('jobs')}
+            cancelLabel={phd.changing && phd.sheet ? 'Keep my current PhD sheet' : 'Back to my job tracker'}
+            onLogOut={() => void doLogOut()}
+            onHome={goHome}
+          />
+          <Toasts toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
+        </>
+      );
+    }
+    return (
+      <>
+        <PhdApp
+          key={`${config.mode}:${phd.sheet?.id ?? ''}:${phdEpoch}`}
+          demo={demo}
+          sheetId={demo ? null : phd.sheet!.id}
+          profile={demo ? null : profile}
+          paused={accountOpen}
+          onTracker={switchTracker}
+          onHome={goHome}
+          onSettings={() => setAccountOpen(true)}
+          onSignUp={() => openAuth('signup')}
+          onAuthLost={() => setSession('out')}
+        />
+        {settings}
+        <Toasts toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
+      </>
+    );
   }
 
   if (!jobs) {
@@ -699,6 +769,8 @@ export default function App() {
   return (
     <div className={['app', panel && 'has-panel', config.mode === 'demo' && 'is-demo'].filter(Boolean).join(' ')}>
       <TopBar
+        tracker="jobs"
+        onTracker={switchTracker}
         list={list}
         dashboard={dashboard}
         onDashboard={openDashboard}

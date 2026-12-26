@@ -2,7 +2,7 @@
  * Your tracker sheet: connecting it to your account, and giving it the tabs Job Ledger needs.
  * The server function remembers which sheet is yours, so every device opens the same one.
  */
-import { callServer, sheetsApi } from './api';
+import { callServer, sheetsApi, type TrackerKind } from './api';
 import type { SheetRef } from './config';
 import { APPLIED_STATUSES, HEADERS, LISTS, TODO_STATUSES } from './schema';
 import type { FieldKey, ListKind } from './types';
@@ -11,13 +11,13 @@ const TEMPLATE_ROWS = 500;
 
 // ---------- which sheet is yours ----------
 
-export async function loadUserSheet(): Promise<SheetRef | null> {
-  return (await callServer<{ sheet: SheetRef | null }>({ action: 'get' })).sheet;
+export async function loadUserSheet(tracker: TrackerKind = 'jobs'): Promise<SheetRef | null> {
+  return (await callServer<{ sheet: SheetRef | null }>({ action: 'get', tracker })).sheet;
 }
 
 /** Links a sheet to your account. It must already be shared with the robot as an Editor. */
-export async function connectSheet(sheetId: string): Promise<SheetRef> {
-  return (await callServer<{ sheet: SheetRef }>({ action: 'connect', sheetId })).sheet;
+export async function connectSheet(sheetId: string, tracker: TrackerKind = 'jobs'): Promise<SheetRef> {
+  return (await callServer<{ sheet: SheetRef }>({ action: 'connect', sheetId, tracker })).sheet;
 }
 
 // ---------- sheet template ----------

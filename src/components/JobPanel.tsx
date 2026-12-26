@@ -58,7 +58,7 @@ export function JobPanel(props: Props) {
   );
 }
 
-function PanelHeader({ kicker, onClose, onBack, onEdit, busy }: {
+export function PanelHeader({ kicker, onClose, onBack, onEdit, busy }: {
   kicker: ReactNode;
   onClose: () => void;
   onBack?: () => void;
@@ -474,7 +474,7 @@ function AutoToggle({ typed, onChange }: { typed: boolean; onChange: (typed: boo
   );
 }
 
-function Field({ label, children, error, hint }: { label: string; children: ReactNode; error?: string; hint?: string }) {
+export function Field({ label, children, error, hint }: { label: string; children: ReactNode; error?: string; hint?: string }) {
   return (
     <label className={error ? 'field has-error' : 'field'}>
       <span className="field-label">{label}</span>

@@ -56,6 +56,7 @@ function setSession(s: Stored | null) {
   else {
     localStorage.removeItem(SESSION_KEY);
     localStorage.removeItem('jl.sheet');
+    localStorage.removeItem('jl.phdSheet');
   }
   const p = s ? toProfile(s.user) : null;
   listeners.forEach((fn) => fn(p));
@@ -134,7 +135,9 @@ export async function checkSession(): Promise<Profile | null> {
   }
 }
 
+export type TrackerKind = 'jobs' | 'phd';
+
 /** Call the Sheets API on your own sheet. `path` is relative to /v4/spreadsheets/. */
-export function sheetsApi<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
-  return callServer<T>({ action: 'sheets', path, method: init?.method ?? 'GET', body: init?.body });
+export function sheetsApi<T>(path: string, init?: { method?: string; body?: unknown }, tracker: TrackerKind = 'jobs'): Promise<T> {
+  return callServer<T>({ action: 'sheets', tracker, path, method: init?.method ?? 'GET', body: init?.body });
 }
