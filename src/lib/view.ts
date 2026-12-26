@@ -9,9 +9,11 @@ export interface Filters {
   query: string;
   status: string | null;
   nextAction: string | null;
+  /** Only starred ones. */
+  favourite: boolean;
 }
 
-export const emptyFilters: Filters = { query: '', status: null, nextAction: null };
+export const emptyFilters: Filters = { query: '', status: null, nextAction: null, favourite: false };
 
 export const defaultSort = (list: ListKind): Sort =>
   list === 'applied' ? { key: 'id', dir: 'desc' } : { key: 'row', dir: 'asc' };
@@ -27,6 +29,7 @@ export function filterJobs(jobs: Job[], f: Filters): Job[] {
   return jobs.filter((j) => {
     if (f.status && j.status !== f.status) return false;
     if (f.nextAction && j.nextAction !== f.nextAction) return false;
+    if (f.favourite && !j.favourite) return false;
     if (words.length) {
       const hay = `${j.id} ${j.employer} ${j.role} ${j.status} ${j.contact} ${j.notes} ${j.duties}`.toLowerCase();
       return words.every((w) => hay.includes(w));

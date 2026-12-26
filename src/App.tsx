@@ -370,6 +370,24 @@ export default function App() {
     }
   }
 
+  async function toggleFavourite(job: Job) {
+    const on = !job.favourite;
+    setPendingKeys((p) => new Set(p).add(job.key));
+    setJobs((js) => js?.map((j) => (j.key === job.key ? { ...j, favourite: on } : j)) ?? js);
+    try {
+      await mutate((s) => s.setFavourite(job, on));
+    } catch (e) {
+      handleError(e);
+      void refresh({ silent: true });
+    } finally {
+      setPendingKeys((p) => {
+        const n = new Set(p);
+        n.delete(job.key);
+        return n;
+      });
+    }
+  }
+
   function quickStatus(job: Job, status: string) {
     if (job.list !== 'applied' && status === 'Applied') {
       setConfirm({
@@ -716,6 +734,7 @@ export default function App() {
                 selectedKey={panel && panel.mode !== 'new' ? panel.key : null}
                 onOpen={openJob}
                 onQuickStatus={quickStatus}
+                onFavourite={(j) => void toggleFavourite(j)}
                 pendingKeys={pendingKeys}
               />
             ) : (
@@ -751,6 +770,7 @@ export default function App() {
             onSave={(d) => saveDraft(d)}
             onDelete={() => panelJob && askDelete(panelJob)}
             onMarkApplied={() => panelJob && askMarkApplied(panelJob)}
+            onFavourite={() => panelJob && void toggleFavourite(panelJob)}
             onOpenKey={(key) => {
               setListState('applied');
               setDashboard(false);

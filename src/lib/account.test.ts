@@ -4,13 +4,14 @@ import { HEADERS } from './schema';
 
 describe('new tracker sheet template', () => {
   it('uses the same follow-up formula as the original Applications tab', () => {
-    expect(templateFormulas('applied').due).toBe('=IF(AND($C2<>"",$D2="Applied",COUNT($E2)=1),WORKDAY($E2,7),"")');
+    // Favourite sits after Role, so Status is E and Applied on is F.
+    expect(templateFormulas('applied').due).toBe('=IF(AND($C2<>"",$E2="Applied",COUNT($F2)=1),WORKDAY($F2,7),"")');
   });
 
   it('points the To apply formulas at their own columns', () => {
     const f = templateFormulas('industry');
-    expect(f.due).toBe('=IF(AND($B2<>"",$C2="Applied",COUNT($D2)=1),WORKDAY($D2,7),"")');
-    expect(f.next).toContain('COUNT($E2)=1');
+    expect(f.due).toBe('=IF(AND($B2<>"",$D2="Applied",COUNT($E2)=1),WORKDAY($E2,7),"")');
+    expect(f.next).toContain('COUNT($F2)=1');
   });
 
   it('writes every header the app reads, with Job ID first on Applications', () => {
@@ -19,6 +20,12 @@ describe('new tracker sheet template', () => {
     expect(headers[0]).toBe('Job ID');
     expect(new Set(headers)).toEqual(new Set(Object.values(HEADERS)));
     expect(reqs.every((r) => JSON.stringify(r).includes('"sheetId":7'))).toBe(true);
+  });
+
+  it('makes the Favourite column checkboxes', () => {
+    const rules = (templateRequests('applied', 1) as any[]).filter((r) => r.setDataValidation).map((r) => r.setDataValidation);
+    const fav = rules.find((r) => r.rule.condition.type === 'BOOLEAN');
+    expect(fav.range.startColumnIndex).toBe(3);
   });
 
   it('only makes the status dropdown strict on To apply tabs', () => {

@@ -64,3 +64,9 @@ export const SortIcon = ({ dir, ...p }: P & { dir: 'asc' | 'desc' | null }) => (
     {dir === null && <path d="M3 4l2-2 2 2M3 6l2 2 2-2" opacity="0.45" />}
   </svg>
 );
+
+export const StarIcon = ({ filled, ...p }: P & { filled?: boolean }) => (
+  <svg {...base(p)} fill={filled ? 'currentColor' : 'none'}>
+    <path d="M8 1.9l1.85 3.86 4.22.55-3.09 2.93.79 4.19L8 11.39 4.23 13.43l.79-4.19-3.09-2.93 4.22-.55z" />
+  </svg>
+);

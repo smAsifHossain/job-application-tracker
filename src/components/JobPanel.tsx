@@ -4,7 +4,7 @@ import { computeDerived, emailLooksMisplaced, nextAppliedId, nextListId } from '
 import { listDef } from '../lib/schema';
 import { draftOf, type Job, type JobDraft, type ListKind } from '../lib/types';
 import { ArrowLeftIcon, CloseIcon, ExternalIcon, FolderIcon } from './icons';
-import { Linkified, StatusLabel, actionClass, hostOf } from './ui';
+import { Linkified, StatusLabel, actionClass, hostOf, FavButton } from './ui';
 
 export type PanelState =
   | { mode: 'view'; key: string }
@@ -22,6 +22,7 @@ interface Props {
   onSave: (draft: JobDraft) => Promise<boolean>;
   onDelete: () => void;
   onMarkApplied: () => void;
+  onFavourite: () => void;
   onOpenKey: (key: string) => void;
   onDirtyChange: (dirty: boolean) => void;
 }
@@ -77,7 +78,7 @@ function PanelHeader({ kicker, onClose, onBack }: { kicker: ReactNode; onClose: 
 
 // ---------- read view ----------
 
-function View({ job, jobs, busy, onClose, onEdit, onDelete, onMarkApplied, onOpenKey }: Props & { job: Job }) {
+function View({ job, jobs, busy, onClose, onEdit, onDelete, onMarkApplied, onFavourite, onOpenKey }: Props & { job: Job }) {
   const def = listDef(job.list);
   const todo = job.list !== 'applied';
   const twin = todo
@@ -99,6 +100,7 @@ function View({ job, jobs, busy, onClose, onEdit, onDelete, onMarkApplied, onOpe
 
         <div className="panel-links">
           <StatusLabel status={job.status} />
+          <FavButton on={job.favourite} label={job.role || job.employer} onToggle={onFavourite} withText />
           {job.link && (
             <a className="btn btn-small" href={job.link} target="_blank" rel="noreferrer" title={job.link}>
               Open posting <ExternalIcon width={12} height={12} />

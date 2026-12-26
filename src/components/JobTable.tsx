@@ -3,8 +3,8 @@ import { formatShort } from '../lib/dates';
 import { listDef } from '../lib/schema';
 import type { Job, ListKind } from '../lib/types';
 import type { Sort, SortKey } from '../lib/view';
-import { ExternalIcon, SortIcon } from './icons';
-import { DueDate, Dot, actionClass, hostOf, toneOf } from './ui';
+import { ExternalIcon, SortIcon, StarIcon } from './icons';
+import { DueDate, Dot, FavButton, actionClass, hostOf, toneOf } from './ui';
 
 interface Props {
   list: ListKind;
@@ -14,6 +14,7 @@ interface Props {
   selectedKey: string | null;
   onOpen: (job: Job) => void;
   onQuickStatus: (job: Job, status: string) => void;
+  onFavourite: (job: Job) => void;
   pendingKeys: Set<string>;
 }
 
@@ -67,7 +68,7 @@ function rowKeys(e: KeyboardEvent<HTMLElement>, job: Job, onOpen: (j: Job) => vo
   }
 }
 
-function JobGrid({ list, jobs, sort, onSort, selectedKey, onOpen, onQuickStatus, pendingKeys }: Props) {
+function JobGrid({ list, jobs, sort, onSort, selectedKey, onOpen, onQuickStatus, onFavourite, pendingKeys }: Props) {
   const applied = list === 'applied';
   const cols: { key: SortKey | null; label: string; cls: string }[] = applied
     ? [
@@ -91,6 +92,11 @@ function JobGrid({ list, jobs, sort, onSort, selectedKey, onOpen, onQuickStatus,
     <table className={`grid grid-${applied ? 'applied' : 'todo'}`}>
       <thead>
         <tr>
+          <th className="c-fav" aria-label="Favourite">
+            <span className="th-plain" title="Favourite">
+              <StarIcon width={13} height={13} />
+            </span>
+          </th>
           {cols.map((c) => {
             const active = c.key && sort.key === c.key;
             return (
@@ -121,6 +127,9 @@ function JobGrid({ list, jobs, sort, onSort, selectedKey, onOpen, onQuickStatus,
               onClick={() => onOpen(j)}
               onKeyDown={(e) => rowKeys(e, j, onOpen)}
             >
+              <td className="c-fav">
+                <FavButton on={j.favourite} label={j.role || j.employer} onToggle={() => onFavourite(j)} />
+              </td>
               {applied && <td className="c-id mono">{j.id}</td>}
               <td className="c-emp">
                 <span className="cell-clip" title={j.employer}>
@@ -170,7 +179,7 @@ function JobGrid({ list, jobs, sort, onSort, selectedKey, onOpen, onQuickStatus,
   );
 }
 
-function JobList({ jobs, selectedKey, onOpen, onQuickStatus, pendingKeys }: Props) {
+function JobList({ jobs, selectedKey, onOpen, onQuickStatus, onFavourite, pendingKeys }: Props) {
   return (
     <ul className="cards">
       {jobs.map((j) => {
@@ -184,7 +193,10 @@ function JobList({ jobs, selectedKey, onOpen, onQuickStatus, pendingKeys }: Prop
             onKeyDown={(e) => rowKeys(e, j, onOpen)}
           >
             <div className="card-top">
-              <span className="card-emp">{j.employer || 'No employer'}</span>
+              <span className="card-emp">
+                <FavButton on={j.favourite} label={j.role || j.employer} onToggle={() => onFavourite(j)} />
+                {j.employer || 'No employer'}
+              </span>
               <StatusSelect job={j} disabled={pendingKeys.has(j.key)} onChange={(s) => onQuickStatus(j, s)} />
             </div>
             <div className="card-role">{j.role || 'No role'}</div>

@@ -48,6 +48,26 @@
 .hero-label {
   color: var(--ink-2);
 }
+.hero-fav {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 3px 9px 3px 7px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--paper-raised);
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.hero-fav svg {
+  color: var(--fav);
+}
+.hero-fav:hover {
+  border-color: var(--fav);
+}
 .tiles {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));

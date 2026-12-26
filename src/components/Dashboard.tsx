@@ -17,6 +17,7 @@ import {
 } from '../lib/stats';
 import type { Job, ListKind } from '../lib/types';
 import type { Filters } from '../lib/view';
+import { StarIcon } from './icons';
 import { Dot, toneOf } from './ui';
 import '../dashboard.css';
 
@@ -610,6 +611,7 @@ export function Dashboard({
   const { bind, node } = useTip();
 
   const delta = h.thisMonth - h.lastMonth;
+  const favourites = applied.filter((j) => j.favourite).length;
   const show = (filter: Partial<Filters>) => () => onShow('applied', { query: '', status: null, nextAction: null, ...filter });
 
   return (
@@ -621,6 +623,12 @@ export function Dashboard({
             applications to {plural(h.employers, 'employer')}
             {h.noDate > 0 && <span className="muted"> · {fmt(h.noDate)} without a date</span>}
           </span>
+          {favourites > 0 && (
+            <button type="button" className="hero-fav" onClick={show({ favourite: true })}>
+              <StarIcon filled width={14} height={14} />
+              {plural(favourites, 'favourite')}
+            </button>
+          )}
         </div>
         <div className="tiles">
           <Tile

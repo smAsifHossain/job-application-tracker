@@ -16,7 +16,7 @@ import {
 interface CellData {
   formattedValue?: string;
   hyperlink?: string;
-  effectiveValue?: { numberValue?: number; stringValue?: string };
+  effectiveValue?: { numberValue?: number; stringValue?: string; boolValue?: boolean };
   userEnteredValue?: { formulaValue?: string };
 }
 interface GridResponse {
@@ -36,7 +36,7 @@ interface TabMeta {
 }
 type Row = (string | number | boolean | null)[];
 type Request = Record<string, unknown>;
-type CellValue = { stringValue: string } | { numberValue: number } | { formulaValue: string } | null;
+type CellValue = { stringValue: string } | { numberValue: number } | { formulaValue: string } | { boolValue: boolean } | null;
 
 const norm = (s: unknown) => String(s ?? '').trim().toLowerCase();
 const clean = (s: string) => s.replace(/\r\n/g, '\n').trim();
@@ -61,6 +61,12 @@ function dateOf(c?: CellData): string {
   const n = c?.effectiveValue?.numberValue;
   if (typeof n === 'number') return serialToISO(n);
   return parseLooseDate(c?.formattedValue ?? '');
+}
+
+/** A ticked checkbox, or TRUE / yes / ✓ typed into the cell. */
+function boolOf(c?: CellData): boolean {
+  if (typeof c?.effectiveValue?.boolValue === 'boolean') return c.effectiveValue.boolValue;
+  return /^(true|yes|y|x|✓|✔|★|1)$/i.test((c?.formattedValue ?? '').trim());
 }
 
 function linkOf(c: CellData | undefined, allowPlainUrl = true): string {
@@ -148,6 +154,7 @@ export class SheetsStore implements DataStore {
           id,
           employer,
           role,
+          favourite: boolOf(cell('favourite')),
           status: text('status'),
           appliedOn: dateOf(cell('appliedOn')),
           followUpDue: dateOf(cell('followUpDue')),
@@ -243,6 +250,34 @@ export class SheetsStore implements DataStore {
     ]);
   }
 
+  async setFavourite(job: Job, on: boolean): Promise<void> {
+    const meta = this.tab(job.list);
+    const rows = await this.readValues(meta, 'UNFORMATTED_VALUE');
+    const idx = findRow(rows, meta, job);
+    if (idx < 0) throw new Error('This row is no longer in the sheet. Refresh and try again.');
+    const reqs: Request[] = meta.cols.favourite == null ? this.addFavouriteColumn(meta, rows) : [];
+    const col = meta.cols.favourite!;
+    // Make sure this cell is a checkbox (rows added outside the template may not be), then tick or clear it.
+    reqs.push(checkboxReq(meta, idx, idx + 1, col));
+    reqs.push(cellReq(meta, idx, col, { boolValue: on }));
+    await this.batch(reqs);
+  }
+
+  /** Sheets made before the Favourite column existed get one at the end, as checkboxes. */
+  private addFavouriteColumn(meta: TabMeta, rows: Row[]): Request[] {
+    const idx = Math.max(rows[0]?.length ?? 0, ...Object.values(meta.cols).map((c) => (c ?? -1) + 1));
+    const reqs: Request[] = [];
+    if (idx >= meta.colCount) {
+      reqs.push({ appendDimension: { sheetId: meta.sheetId, dimension: 'COLUMNS', length: idx - meta.colCount + 1 } });
+      meta.colCount = idx + 1;
+    }
+    if (idx > 0) reqs.push(copyReq(meta, 0, 0, idx - 1, idx, idx, 'PASTE_FORMAT'));
+    reqs.push(cellReq(meta, 0, idx, { stringValue: HEADERS.favourite }));
+    reqs.push(checkboxReq(meta, 1, meta.rowCount, idx));
+    meta.cols.favourite = idx;
+    return reqs;
+  }
+
   async markApplied(job: Job, appliedOn: string): Promise<string> {
     const app = this.tab('applied');
     const src = this.tab(job.list);
@@ -254,7 +289,11 @@ export class SheetsStore implements DataStore {
     if (idx < 0) throw new Error('This job is no longer in the sheet. Refresh and try again.');
 
     const draft: JobDraft = { ...draftOf(job), id: '', status: 'Applied', appliedOn };
-    const { requests, id } = this.buildCreate(app, appRows, draft);
+    const { requests, id, row } = this.buildCreate(app, appRows, draft);
+    if (job.favourite && app.cols.favourite != null) {
+      requests.push(checkboxReq(app, row, row + 1, app.cols.favourite));
+      requests.push(cellReq(app, row, app.cols.favourite, { boolValue: true }));
+    }
     requests.push(cellReq(src, idx, src.cols.status!, { stringValue: 'Applied' }));
     if (src.cols.appliedOn != null) {
       requests.push(cellReq(src, idx, src.cols.appliedOn, { numberValue: isoToSerial(appliedOn) }));
@@ -264,7 +303,7 @@ export class SheetsStore implements DataStore {
   }
 
   /** New row goes right after the last row with data, reusing the sheet's own formulas. */
-  private buildCreate(meta: TabMeta, rows: Row[], draft: JobDraft): { requests: Request[]; id: string } {
+  private buildCreate(meta: TabMeta, rows: Row[], draft: JobDraft): { requests: Request[]; id: string; row: number } {
     const def = listDef(meta.list);
     const c = meta.cols;
     const has = (r: Row | undefined, k: FieldKey) => c[k] != null && cellText(r?.[c[k]!]).trim() !== '';
@@ -303,7 +342,7 @@ export class SheetsStore implements DataStore {
       if (col == null || !v) continue;
       reqs.push(cellReq(meta, idx, col, valueFor(k, v)));
     }
-    return { requests: reqs, id };
+    return { requests: reqs, id, row: idx };
   }
 
   private async readValues(meta: TabMeta, render: 'UNFORMATTED_VALUE' | 'FORMULA'): Promise<Row[]> {
@@ -362,6 +401,15 @@ function cellReq(meta: TabMeta, row: number, col: number, value: CellValue): Req
       range: { sheetId: meta.sheetId, startRowIndex: row, endRowIndex: row + 1, startColumnIndex: col, endColumnIndex: col + 1 },
       rows: [{ values: [value ? { userEnteredValue: value } : {}] }],
       fields: 'userEnteredValue',
+    },
+  };
+}
+
+function checkboxReq(meta: TabMeta, r0: number, r1: number, col: number): Request {
+  return {
+    setDataValidation: {
+      range: { sheetId: meta.sheetId, startRowIndex: r0, endRowIndex: r1, startColumnIndex: col, endColumnIndex: col + 1 },
+      rule: { condition: { type: 'BOOLEAN' }, strict: true },
     },
   };
 }

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { daysBetween, formatShort, todayISO } from '../lib/dates';
 import type { Profile } from '../lib/api';
+import { StarIcon } from './icons';
 
 export type Tone = 'ok' | 'wait' | 'reply' | 'bad' | 'muted' | 'todo';
 
@@ -111,5 +112,33 @@ export function Avatar({ profile, size = 28 }: { profile: Profile; size?: number
     <span className="avatar avatar-letter" style={{ width: size, height: size }} aria-hidden>
       {initial}
     </span>
+  );
+}
+
+/** The Favourite checkbox from the sheet, as a star. Clicks don't open the row underneath. */
+export function FavButton({ on, onToggle, label, disabled, withText }: {
+  on: boolean;
+  onToggle: () => void;
+  label: string;
+  disabled?: boolean;
+  withText?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={[withText ? 'btn btn-small fav fav-text' : 'fav', on && 'is-on'].filter(Boolean).join(' ')}
+      aria-pressed={on}
+      aria-label={withText ? undefined : on ? `Remove ${label} from favourites` : `Add ${label} to favourites`}
+      title={on ? 'Favourite. Click to remove' : 'Add to favourites'}
+      disabled={disabled}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <StarIcon filled={on} width={withText ? 14 : 16} height={withText ? 14 : 16} />
+      {withText && (on ? 'Favourite' : 'Add to favourites')}
+    </button>
   );
 }

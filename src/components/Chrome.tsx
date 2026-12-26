@@ -3,7 +3,7 @@ import { relativeTime } from '../lib/dates';
 import { LISTS } from '../lib/schema';
 import type { Job, ListKind } from '../lib/types';
 import { countBy, type Filters } from '../lib/view';
-import { ArrowLeftIcon, CloseIcon, PlusIcon, RefreshIcon, SearchIcon, SettingsIcon } from './icons';
+import { ArrowLeftIcon, CloseIcon, PlusIcon, RefreshIcon, SearchIcon, SettingsIcon, StarIcon } from './icons';
 import { Avatar } from './ui';
 import type { Profile } from '../lib/api';
 
@@ -192,7 +192,8 @@ export function Toolbar({ jobs, statuses, filters, onFilter, shown, searchRef }:
 }) {
   const counts = countBy(jobs, (j) => j.status);
   const options = [...new Set([...statuses, ...counts.keys()])].filter(Boolean);
-  const anyFilter = filters.query || filters.status || filters.nextAction;
+  const anyFilter = filters.query || filters.status || filters.nextAction || filters.favourite;
+  const favCount = jobs.filter((j) => j.favourite).length;
   return (
     <div className="toolbar">
       <label className="search">
@@ -220,6 +221,17 @@ export function Toolbar({ jobs, statuses, filters, onFilter, shown, searchRef }:
           </option>
         ))}
       </select>
+      <button
+        type="button"
+        className={filters.favourite ? 'fav-filter is-on' : 'fav-filter'}
+        aria-pressed={filters.favourite}
+        onClick={() => onFilter({ favourite: !filters.favourite })}
+        title="Show only favourites"
+      >
+        <StarIcon filled={filters.favourite} width={14} height={14} />
+        <span className="hide-narrow">Favourites</span>
+        <span className="mono fav-count">{favCount}</span>
+      </button>
       {filters.nextAction && (
         <button type="button" className="chip" onClick={() => onFilter({ nextAction: null })}>
           {filters.nextAction}
@@ -229,7 +241,7 @@ export function Toolbar({ jobs, statuses, filters, onFilter, shown, searchRef }:
       <span className="toolbar-count mono">
         {anyFilter ? `${shown} of ${jobs.length}` : `${jobs.length}`}
         {anyFilter && (
-          <button type="button" className="link-btn" onClick={() => onFilter({ query: '', status: null, nextAction: null })}>
+          <button type="button" className="link-btn" onClick={() => onFilter({ query: '', status: null, nextAction: null, favourite: false })}>
             Clear
           </button>
         )}

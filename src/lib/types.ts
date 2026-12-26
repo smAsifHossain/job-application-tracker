@@ -7,6 +7,8 @@ export interface Job {
   id: string;
   employer: string;
   role: string;
+  /** The sheet's Favourite checkbox. */
+  favourite: boolean;
   status: string;
   /** ISO date (yyyy-mm-dd) or '' */
   appliedOn: string;
@@ -40,7 +42,7 @@ export const EDITABLE_FIELDS = [
 
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
 export type JobDraft = Pick<Job, EditableField>;
-export type FieldKey = EditableField | 'followUpDue' | 'nextAction';
+export type FieldKey = EditableField | 'followUpDue' | 'nextAction' | 'favourite';
 
 export interface DataStore {
   readonly kind: 'sheets' | 'demo';
@@ -49,6 +51,8 @@ export interface DataStore {
   create(list: ListKind, draft: JobDraft): Promise<string>;
   update(original: Job, draft: JobDraft, force?: boolean): Promise<void>;
   remove(job: Job): Promise<void>;
+  /** Ticks or clears the Favourite checkbox (adds the column if the sheet has none). */
+  setFavourite(job: Job, on: boolean): Promise<void>;
   /** Copies a "To apply" job into Applications and marks it Applied. Returns the new Job ID. */
   markApplied(job: Job, appliedOn: string): Promise<string>;
 }

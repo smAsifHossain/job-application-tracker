@@ -65,12 +65,17 @@ export class DemoStore implements DataStore {
     this.write(this.read().filter((j) => j.key !== job.key));
   }
 
+  async setFavourite(job: Job, on: boolean): Promise<void> {
+    await wait(150);
+    this.write(this.read().map((j) => (j.key === job.key ? { ...j, favourite: on } : j)));
+  }
+
   async markApplied(job: Job, appliedOn: string): Promise<string> {
     await wait();
     const jobs = this.read();
     const draft: JobDraft = { ...draftOf(job), id: '', status: 'Applied', appliedOn };
     const id = makeId(jobs, 'applied', draft);
-    jobs.push(withDerived({ ...blank('applied'), ...draft, id, key: jobKey('applied', id) }));
+    jobs.push(withDerived({ ...blank('applied'), ...draft, favourite: !!job.favourite, id, key: jobKey('applied', id) }));
     const i = jobs.findIndex((j) => j.key === job.key);
     if (i >= 0) jobs[i] = withDerived({ ...jobs[i], status: 'Applied', appliedOn });
     this.write(jobs);
@@ -88,7 +93,7 @@ function makeId(jobs: Job[], list: ListKind, draft: JobDraft): string {
 
 function withDerived(j: Job): Job {
   const d = computeDerived(j.status, j.appliedOn, j.role);
-  return { ...j, ...d };
+  return { ...j, favourite: !!j.favourite, ...d };
 }
 
 function blank(list: ListKind): Job {
@@ -98,6 +103,7 @@ function blank(list: ListKind): Job {
     id: '',
     employer: '',
     role: '',
+    favourite: false,
     status: listDef(list).defaultStatus,
     appliedOn: '',
     followUpDue: '',
@@ -147,6 +153,8 @@ const ACADEMIA: Seed[] = [
   ['Westbrook University', 'Data Manager, School of Public Health [Research]', 'To apply', null, 'Manage study databases, write cleaning scripts and support grant reporting.', 'H-1B cap-exempt employer.'],
 ];
 
+const FAVOURITES = new Set(['Meridian Labs', 'Kestrel Robotics']);
+
 function seed(): Job[] {
   const today = new Date();
   const dateAgo = (n: number | null) => {
@@ -170,6 +178,7 @@ function seed(): Job[] {
           id,
           employer,
           role,
+          favourite: FAVOURITES.has(employer),
           status,
           appliedOn,
           duties,

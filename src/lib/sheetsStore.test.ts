@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SheetsStore } from './sheetsStore';
 import { ConflictError, draftOf, type Job } from './types';
 
-type Cell = { v?: string | number; f?: string; link?: string; date?: boolean } | undefined;
+type Cell = { v?: string | number | boolean; f?: string; link?: string; date?: boolean; checkbox?: boolean } | undefined;
 interface FakeSheet {
   title: string;
   sheetId: number;
@@ -28,7 +28,7 @@ vi.mock('./api', () => ({
 // ---------- fake API ----------
 
 const HYPERLINK = /^=HYPERLINK\("((?:[^"]|"")*)",\s*"((?:[^"]|"")*)"\)$/;
-const evalCell = (c: Cell): string | number => {
+const evalCell = (c: Cell): string | number | boolean => {
   if (!c) return '';
   if (c.f) {
     const m = c.f.match(HYPERLINK);
@@ -44,6 +44,7 @@ const us = (n: number) => {
 const formatted = (c: Cell) => {
   const v = evalCell(c);
   if (v === '') return undefined;
+  if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
   return typeof v === 'number' ? (c?.date ? us(v) : String(v)) : v;
 };
 const tabOf = (range: string) => decodeURIComponent(range).match(/^'((?:[^']|'')*)'!/)![1].replace(/''/g, "'");
@@ -83,7 +84,8 @@ async function fake(path: string, init?: { method?: string; body?: Body }): Prom
                 return {
                   formattedValue: formatted(c),
                   hyperlink: linkOf(c),
-                  effectiveValue: typeof v === 'number' ? { numberValue: v } : undefined,
+                  effectiveValue:
+                    typeof v === 'number' ? { numberValue: v } : typeof v === 'boolean' ? { boolValue: v } : undefined,
                   userEnteredValue: c?.f ? { formulaValue: c.f } : undefined,
                 };
               }),
@@ -108,7 +110,16 @@ function apply(r: Record<string, any>) {
       ? { date: prev?.date }
       : 'formulaValue' in uev
         ? { f: uev.formulaValue, date: prev?.date }
-        : { v: uev.stringValue ?? uev.numberValue, date: prev?.date };
+        : { v: uev.stringValue ?? uev.numberValue ?? uev.boolValue, date: prev?.date, checkbox: prev?.checkbox };
+  } else if (r.setDataValidation) {
+    const { range, rule } = r.setDataValidation;
+    const s = byId(range.sheetId);
+    if (range.endColumnIndex > s.colCount) throw new Error('Validation out of grid');
+    for (let row = range.startRowIndex; row < Math.min(range.endRowIndex, s.rowCount); row++) {
+      s.rows[row] ??= [];
+      const c = (s.rows[row][range.startColumnIndex] ??= {});
+      c.checkbox = rule.condition.type === 'BOOLEAN';
+    }
   } else if (r.appendDimension) {
     const s = byId(r.appendDimension.sheetId);
     if (r.appendDimension.dimension === 'ROWS') s.rowCount += r.appendDimension.length;
@@ -306,6 +317,42 @@ describe('SheetsStore', () => {
     expect(cell('Applications', 5, 7)?.f).toBe('=HYPERLINK("https://jobs.example/d","Open posting")');
     expect(cell('Explore', 3, 2)?.v).toBe('Applied');
     expect(cell('Explore', 3, 3)?.v).toBe(DEC_10);
+  });
+
+  it('adds a Favourite checkbox column the first time you star something', async () => {
+    const jobs = await store.load();
+    expect(jobs.every((j) => j.favourite === false)).toBe(true);
+    await store.setFavourite(find(jobs, 'Beta'), true);
+    expect(cell('Applications', 1, 12)?.v).toBe('Favourite');
+    expect(cell('Applications', 3, 12)).toMatchObject({ v: true, checkbox: true });
+    expect(cell('Applications', 2, 12)?.checkbox).toBe(true); // the whole column becomes checkboxes
+    const after = await store.load();
+    expect(after.filter((j) => j.favourite).map((j) => j.employer)).toEqual(['Beta']);
+    await store.setFavourite(find(after, 'Beta'), false);
+    expect(find(await store.load(), 'Beta').favourite).toBe(false);
+  });
+
+  it('reads an existing Favourite column wherever it is', async () => {
+    const app = byTitle('Applications');
+    app.rows[0].splice(3, 0, { v: 'Favourite' });
+    app.rows[1].splice(3, 0, { v: true, checkbox: true });
+    app.rows[2].splice(3, 0, { v: false, checkbox: true });
+    app.colCount++;
+    const jobs = await store.load();
+    expect(find(jobs, 'Acme')).toMatchObject({ favourite: true, status: 'Applied' });
+    expect(find(jobs, 'Beta')).toMatchObject({ favourite: false, status: 'Rejected' });
+    await store.setFavourite(find(jobs, 'Gamma'), true);
+    expect(cell('Applications', 4, 3)?.v).toBe(true);
+  });
+
+  it('keeps the star when a favourite To apply job is marked as applied', async () => {
+    let jobs = await store.load();
+    await store.setFavourite(find(jobs, 'Acme'), true); // gives Applications its Favourite column
+    await store.setFavourite(find(jobs, 'Delta'), true);
+    jobs = await store.load();
+    await store.markApplied(find(jobs, 'Delta'), '2026-12-10');
+    const after = await store.load();
+    expect(after.find((j) => j.list === 'applied' && j.employer === 'Delta')?.favourite).toBe(true);
   });
 
   it('deletes the right row', async () => {

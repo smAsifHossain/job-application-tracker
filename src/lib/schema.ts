@@ -66,6 +66,7 @@ export const HEADERS: Record<FieldKey, string> = {
   id: 'Job ID',
   employer: 'Employer',
   role: 'Role',
+  favourite: 'Favourite',
   status: 'Status',
   appliedOn: 'Applied on',
   followUpDue: 'Follow-up due',

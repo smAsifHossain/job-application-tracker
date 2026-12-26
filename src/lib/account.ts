@@ -24,9 +24,9 @@ export async function connectSheet(sheetId: string): Promise<SheetRef> {
 
 /** Column order for new tabs. Columns are matched by header, so existing sheets can differ. */
 const COLUMNS: Record<ListKind, FieldKey[]> = {
-  applied: ['id', 'employer', 'role', 'status', 'appliedOn', 'followUpDue', 'nextAction', 'link', 'contact', 'emailUsed', 'duties', 'notes'],
-  industry: ['employer', 'role', 'status', 'appliedOn', 'followUpDue', 'nextAction', 'link', 'contact', 'emailUsed', 'duties', 'notes', 'id'],
-  academia: ['employer', 'role', 'status', 'appliedOn', 'followUpDue', 'nextAction', 'link', 'contact', 'emailUsed', 'duties', 'notes', 'id'],
+  applied: ['id', 'employer', 'role', 'favourite', 'status', 'appliedOn', 'followUpDue', 'nextAction', 'link', 'contact', 'emailUsed', 'duties', 'notes'],
+  industry: ['employer', 'role', 'favourite', 'status', 'appliedOn', 'followUpDue', 'nextAction', 'link', 'contact', 'emailUsed', 'duties', 'notes', 'id'],
+  academia: ['employer', 'role', 'favourite', 'status', 'appliedOn', 'followUpDue', 'nextAction', 'link', 'contact', 'emailUsed', 'duties', 'notes', 'id'],
 };
 
 const letter = (i: number) => String.fromCharCode(65 + i);
@@ -128,6 +128,13 @@ export function templateRequests(list: ListKind, sheetId: number): Request[] {
         },
       },
     },
+    {
+      setDataValidation: {
+        range: range(idx('favourite'), idx('favourite') + 1),
+        rule: { condition: { type: 'BOOLEAN' }, strict: true },
+      },
+    },
+    width('favourite', 80),
     width('employer', 200),
     width('role', 240),
     width('status', 150),
@@ -137,7 +144,7 @@ export function templateRequests(list: ListKind, sheetId: number): Request[] {
 }
 
 const newTab = (title: string) => ({
-  properties: { title, gridProperties: { rowCount: TEMPLATE_ROWS, columnCount: 12, frozenRowCount: 1 } },
+  properties: { title, gridProperties: { rowCount: TEMPLATE_ROWS, columnCount: 13, frozenRowCount: 1 } },
 });
 
 /** Adds any of the three tabs the sheet is missing. Existing tabs are left untouched. */
