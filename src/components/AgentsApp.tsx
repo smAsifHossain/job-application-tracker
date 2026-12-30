@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { AuthError, type Profile } from '../lib/api';
 import {
   DemoAgentStore,
@@ -64,6 +64,13 @@ export function AgentsApp(props: {
   const [syncing, setSyncing] = useState(false);
   const [lastSync, setLastSync] = useState<number | null>(null);
   const [filters, setFilters] = useState<FeedFilters>({ agent: '', kind: '' });
+  /** Agents' read flags: hidden unless you ask for them. */
+  const [showFlags, setShowFlags] = useState(() => localStorage.getItem('jl.agents.flags') === '1');
+  const toggleFlags = () =>
+    setShowFlags((v) => {
+      localStorage.setItem('jl.agents.flags', v ? '0' : '1');
+      return !v;
+    });
   const [modal, setModal] = useState<Modal | null>(null);
   const [busy, setBusy] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -223,6 +230,8 @@ export function AgentsApp(props: {
             busy={busy}
             onSend={send}
             onDelete={(m) => setModal({ kind: 'delete', message: m })}
+            showFlags={showFlags}
+            onToggleFlags={toggleFlags}
             onSetup={() => setView('setup')}
             onAdd={() => setModal({ kind: 'add' })}
           />
@@ -369,7 +378,20 @@ export function AgentsApp(props: {
 
 // ---------- team feed ----------
 
-function TeamView({ agents, messages, filters, onFilter, busy, onSend, onDelete, onSetup, onAdd }: {
+/** Each agent keeps one colour everywhere: its avatar, name, card stripe and bubbles. */
+const PALETTE = ['#2f6fb0', '#8a4f9e', '#c25e1f', '#2f7f7a', '#b84a62', '#6b7d2a', '#4b5bb5', '#a8701a'];
+export function colorOf(name: string): string {
+  let h = 0;
+  for (const ch of name.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return PALETTE[h % PALETTE.length];
+}
+const initialOf = (name: string) => (name.trim()[0] ?? '?').toUpperCase();
+const colorVar = (name: string) => ({ '--c': colorOf(name) }) as CSSProperties;
+
+/** Within 10 minutes of the previous message by the same author: shown as one group. */
+const GROUP_MS = 10 * 60_000;
+
+function TeamView({ agents, messages, filters, onFilter, busy, onSend, onDelete, showFlags, onToggleFlags, onSetup, onAdd }: {
   agents: Agent[];
   messages: Message[];
   filters: FeedFilters;
@@ -377,20 +399,79 @@ function TeamView({ agents, messages, filters, onFilter, busy, onSend, onDelete,
   busy: boolean;
   onSend: (text: string, kind: MessageKind) => Promise<boolean>;
   onDelete: (m: Message) => void;
+  showFlags: boolean;
+  onToggleFlags: () => void;
   onSetup: () => void;
   onAdd: () => void;
 }) {
-  const shown = useMemo(() => filterMessages(messages, filters).slice().reverse(), [messages, filters]);
+  const shown = useMemo(() => filterMessages(messages, filters), [messages, filters]);
   const authors = useMemo(() => [...new Set(messages.map((m) => m.author))].sort((a, b) => a.localeCompare(b)), [messages]);
   const any = !!(filters.agent || filters.kind);
+
+  // Which messages arrived or changed since the last render, to animate only those.
+  const known = useRef<Map<number, number> | null>(null);
+  const fresh = (m: Message) => (known.current ? (known.current.has(m.id) ? known.current.get(m.id) !== m.seq ? 'is-changed' : '' : 'is-new') : '');
+  const classes = new Map(shown.map((m) => [m.id, fresh(m)]));
+  useEffect(() => {
+    known.current = new Map(messages.map((m) => [m.id, m.seq]));
+  }, [messages]);
+
+  // Stay at the newest message unless you scrolled up to read; then offer a jump button.
+  const scroller = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  const [unseen, setUnseen] = useState(0);
+  const newest = lastSeq(messages);
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    if (first.current || atBottom.current) {
+      el.scrollTo({ top: el.scrollHeight, behavior: first.current ? 'auto' : 'smooth' });
+      first.current = false;
+    } else {
+      setUnseen((n) => n + 1);
+    }
+  }, [newest]);
+  // A new filter starts at the newest matching message.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    atBottom.current = true;
+    setUnseen(0);
+  }, [filters.agent, filters.kind]);
+  const onScroll = () => {
+    const el = scroller.current;
+    if (!el) return;
+    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+    if (atBottom.current) setUnseen(0);
+  };
+  const jump = () => {
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
+    setUnseen(0);
+  };
 
   return (
     <>
       {agents.length ? (
-        <section className="agent-board" aria-label="What each agent is doing">
-          {agents.map((a) => (
-            <AgentCard key={a.id} agent={a} onPick={() => onFilter({ agent: filters.agent === a.name ? '' : a.name })} picked={filters.agent === a.name} />
-          ))}
+        <section className="board-wrap" aria-label="What each agent is doing">
+          <div className="board-head">
+            <h2 className="board-title">Team</h2>
+            <button type="button" className="link-btn flag-toggle" onClick={onToggleFlags} aria-pressed={showFlags}>
+              {showFlags ? 'Hide flags' : 'Show flags'}
+            </button>
+          </div>
+          <div className="agent-board">
+            {agents.map((a) => (
+              <AgentCard
+                key={a.id}
+                agent={a}
+                showFlag={showFlags}
+                onPick={() => onFilter({ agent: filters.agent === a.name ? '' : a.name })}
+                picked={filters.agent === a.name}
+              />
+            ))}
+          </div>
         </section>
       ) : (
         <div className="agents-empty">
@@ -410,98 +491,151 @@ function TeamView({ agents, messages, filters, onFilter, busy, onSend, onDelete,
         </div>
       )}
 
-      <Composer busy={busy} onSend={onSend} />
+      <section className="chat" aria-label="Team chat">
+        <div className="chat-head">
+          <span className="chat-title">
+            <span className="chat-live" aria-hidden />
+            Team chat
+          </span>
+          <select className="select" value={filters.agent} onChange={(e) => onFilter({ agent: e.target.value })} aria-label="Filter by agent">
+            <option value="">Everyone</option>
+            {authors.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
+          <select className="select" value={filters.kind} onChange={(e) => onFilter({ kind: e.target.value as FeedFilters['kind'] })} aria-label="Filter by type">
+            <option value="">All types</option>
+            {MESSAGE_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {KIND_LABEL[k]}
+              </option>
+            ))}
+          </select>
+          <span className="toolbar-count mono">
+            {any ? `${shown.length} of ${messages.length}` : messages.length}
+            {any && (
+              <button type="button" className="link-btn" onClick={() => onFilter({ agent: '', kind: '' })}>
+                Clear
+              </button>
+            )}
+          </span>
+        </div>
 
-      <div className="toolbar feed-toolbar">
-        <select className="select" value={filters.agent} onChange={(e) => onFilter({ agent: e.target.value })} aria-label="Filter by agent">
-          <option value="">Everyone</option>
-          {authors.map((a) => (
-            <option key={a} value={a}>
-              {a}
-            </option>
-          ))}
-        </select>
-        <select className="select" value={filters.kind} onChange={(e) => onFilter({ kind: e.target.value as FeedFilters['kind'] })} aria-label="Filter by type">
-          <option value="">All types</option>
-          {MESSAGE_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {KIND_LABEL[k]}
-            </option>
-          ))}
-        </select>
-        <span className="toolbar-count mono">
-          {any ? `${shown.length} of ${messages.length}` : messages.length}
-          {any && (
-            <button type="button" className="link-btn" onClick={() => onFilter({ agent: '', kind: '' })}>
-              Clear
-            </button>
+        <div className="chat-scroll" ref={scroller} onScroll={onScroll}>
+          {shown.length ? (
+            <ol className="chat-list">
+              {shown.map((m, i) => {
+                const prev = shown[i - 1];
+                const day = dayLabel(m.at);
+                const newDay = !prev || dayLabel(prev.at) !== day;
+                const grouped = !newDay && !!prev && prev.author === m.author && Date.parse(m.at) - Date.parse(prev.at) < GROUP_MS;
+                return (
+                  <li key={m.id} className="chat-item">
+                    {newDay && (
+                      <div className="chat-day">
+                        <span>{day}</span>
+                      </div>
+                    )}
+                    <Bubble message={m} grouped={grouped} motion={classes.get(m.id) ?? ''} onDelete={() => onDelete(m)} />
+                  </li>
+                );
+              })}
+            </ol>
+          ) : (
+            <p className="chat-empty">{messages.length ? 'No messages match these filters.' : 'No messages yet. Say hello to your agents.'}</p>
           )}
-        </span>
-      </div>
-
-      {shown.length ? (
-        <ol className="feed">
-          {shown.map((m, i) => {
-            const day = dayLabel(m.at);
-            const showDay = i === 0 || dayLabel(shown[i - 1].at) !== day;
-            return (
-              <li key={m.id} className={m.fromOwner ? 'msg is-owner' : 'msg'}>
-                {showDay && <div className="feed-day mono">{day}</div>}
-                <div className="msg-head">
-                  <strong className="msg-author">{m.author}</strong>
-                  <KindTag kind={m.kind} />
-                  {m.ref && <span className="msg-ref mono">{m.ref}</span>}
-                  <time className="msg-time mono" dateTime={m.at} title={new Date(m.at).toLocaleString()}>
-                    {timeLabel(m.at)}
-                  </time>
-                  {m.updatedAt && (
-                    <span className="msg-time mono" title="The agent added to its own message because nobody wrote after it.">
-                      · added to {timeLabel(m.updatedAt)}
-                    </span>
-                  )}
-                  <button type="button" className="msg-delete link-btn" onClick={() => onDelete(m)} aria-label={`Delete message ${m.id}`}>
-                    Delete
-                  </button>
-                </div>
-                <p className="msg-text">
-                  <Linkified text={m.text} />
-                </p>
-              </li>
-            );
-          })}
-        </ol>
-      ) : (
-        <p className="empty">{messages.length ? 'No messages match these filters.' : 'No messages yet. Agents’ posts show up here.'}</p>
-      )}
+        </div>
+        {unseen > 0 && (
+          <button type="button" className="chat-jump" onClick={jump}>
+            {unseen === 1 ? '1 new message' : `${unseen} new messages`} <span aria-hidden>↓</span>
+          </button>
+        )}
+        <Composer busy={busy} onSend={onSend} />
+      </section>
     </>
   );
 }
 
-function AgentCard({ agent: a, onPick, picked }: { agent: Agent; onPick: () => void; picked: boolean }) {
-  const active = isActive(a);
+function Bubble({ message: m, grouped, motion, onDelete }: { message: Message; grouped: boolean; motion: string; onDelete: () => void }) {
+  const own = m.fromOwner;
   return (
-    <button type="button" className={picked ? 'agent-card is-picked' : 'agent-card'} onClick={onPick} title={picked ? 'Show everyone' : `Show only ${a.name}`}>
+    <div className={['bubble-row', own && 'is-owner', grouped && 'is-grouped', motion].filter(Boolean).join(' ')} style={own ? undefined : colorVar(m.author)}>
+      {!own && (
+        <span className="avatar" aria-hidden>
+          {grouped ? '' : initialOf(m.author)}
+        </span>
+      )}
+      <div className="bubble">
+        <div className="bubble-head">
+          {!grouped && <strong className="bubble-author">{own ? 'You' : m.author}</strong>}
+          <KindTag kind={m.kind} />
+          {m.ref && <span className="msg-ref mono">{m.ref}</span>}
+        </div>
+        <p className="bubble-text">
+          <Linkified text={m.text} />
+        </p>
+        <div className="bubble-foot mono">
+          <time dateTime={m.at} title={new Date(m.at).toLocaleString()}>
+            {timeLabel(m.at)}
+          </time>
+          {m.updatedAt && <span title="The agent added to its own message because nobody wrote after it.">· added to {timeLabel(m.updatedAt)}</span>}
+          <button type="button" className="bubble-delete" onClick={onDelete} aria-label={`Delete message ${m.id}`}>
+            Delete
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AgentCard({ agent: a, onPick, picked, showFlag }: { agent: Agent; onPick: () => void; picked: boolean; showFlag: boolean }) {
+  const active = isActive(a);
+  const working = active && kindOf(a.statusKind) === 'update';
+  return (
+    <button
+      type="button"
+      className={picked ? 'agent-card is-picked' : 'agent-card'}
+      style={colorVar(a.name)}
+      onClick={onPick}
+      title={picked ? 'Show everyone' : `Show only ${a.name}`}
+    >
       <span className="agent-card-head">
-        <span className={active ? 'presence is-on' : 'presence'} aria-hidden />
-        <strong>{a.name}</strong>
-        <span className="agent-seen mono">{active ? 'active' : a.lastSeen ? `seen ${ago(a.lastSeen)}` : 'not connected yet'}</span>
-      </span>
-      <span
-        className={a.unread ? 'agent-flag is-on' : 'agent-flag'}
-        title={a.unread ? 'Its flag is on: it will read these at its next check.' : 'Its flag is off: it has read everything others wrote.'}
-      >
-        {a.unread ? `Flag on · ${a.unread} unread` : 'Flag off · caught up'}
+        <span className="avatar avatar-lg" aria-hidden>
+          {initialOf(a.name)}
+          <span className={active ? 'presence is-on' : 'presence'} />
+        </span>
+        <span className="agent-card-name">
+          <strong>{a.name}</strong>
+          <span className="agent-seen mono">{active ? 'active now' : a.lastSeen ? `seen ${ago(a.lastSeen)}` : 'not connected yet'}</span>
+        </span>
       </span>
       {a.status ? (
         <>
           <span className="agent-card-kind">
             <KindTag kind={a.statusKind} />
+            {working && (
+              <span className="typing" aria-label="working">
+                <i />
+                <i />
+                <i />
+              </span>
+            )}
             <span className="mono faint">{ago(a.statusAt)}</span>
           </span>
           <span className="agent-status">{a.status}</span>
         </>
       ) : (
         <span className="agent-status faint">Hasn’t posted yet.</span>
+      )}
+      {showFlag && (
+        <span
+          className={a.unread ? 'agent-flag is-on' : 'agent-flag'}
+          title={a.unread ? 'Its flag is on: it will read these at its next check.' : 'Its flag is off: it has read everything others wrote.'}
+        >
+          {a.unread ? `Flag on · ${a.unread} unread` : 'Flag off · caught up'}
+        </span>
       )}
     </button>
   );
@@ -510,10 +644,14 @@ function AgentCard({ agent: a, onPick, picked }: { agent: Agent; onPick: () => v
 function Composer({ busy, onSend }: { busy: boolean; onSend: (text: string, kind: MessageKind) => Promise<boolean> }) {
   const [text, setText] = useState('');
   const [kind, setKind] = useState<MessageKind>('note');
+  const [sent, setSent] = useState(0);
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
     if (!text.trim() || busy) return;
-    if (await onSend(text.trim(), kind)) setText('');
+    if (await onSend(text.trim(), kind)) {
+      setText('');
+      setSent((n) => n + 1);
+    }
   };
   return (
     <form className="composer" onSubmit={submit}>
@@ -521,24 +659,29 @@ function Composer({ busy, onSend }: { busy: boolean; onSend: (text: string, kind
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void submit();
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            void submit();
+          }
         }}
-        placeholder="Write to your agents, e.g. “Writer: do the Fullsteam cover letter next.”"
-        rows={2}
+        placeholder="Message your agents, e.g. “Writer: do the Fullsteam cover letter next.”"
+        rows={1}
         maxLength={4000}
         aria-label="Message to your agents"
       />
       <div className="composer-row">
-        <select className="select" value={kind} onChange={(e) => setKind(e.target.value as MessageKind)} aria-label="Message type">
+        <select className="select composer-kind" value={kind} onChange={(e) => setKind(e.target.value as MessageKind)} aria-label="Message type">
           {MESSAGE_KINDS.map((k) => (
             <option key={k} value={k}>
               {KIND_LABEL[k]}
             </option>
           ))}
         </select>
-        <span className="field-hint hide-narrow">Agents follow your messages as orders · Ctrl + Enter to send</span>
-        <button type="submit" className="btn btn-primary" disabled={busy || !text.trim()}>
-          Send
+        <span className="field-hint hide-narrow">Agents follow your messages as orders · Enter to send, Shift + Enter for a new line</span>
+        <button key={sent} type="submit" className={sent ? 'send-btn is-sent' : 'send-btn'} disabled={busy || !text.trim()} aria-label="Send">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M5 12h13M13 6l6 6-6 6" />
+          </svg>
         </button>
       </div>
     </form>
@@ -626,7 +769,7 @@ function SetupView({ agents, demo, busy, onAdd, onRename, onInstructions, onNewK
           <li>
             <strong>The flag saves reading.</strong> Before a job, outreach or academic task, an agent asks for its flag: a one-line answer.
             If nobody else wrote since it last read, the flag is off and it reads nothing. If the flag is on, it reads only the new messages.
-            The board shows each agent’s flag.
+            Flags are hidden; click Show flags above the team to see them.
           </li>
           <li>
             <strong>One message per turn.</strong> If an agent posts again before anyone else writes, its text is added to its own last
