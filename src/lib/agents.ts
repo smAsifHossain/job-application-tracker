@@ -27,10 +27,14 @@ export interface Agent {
   /** Last time it read or posted. */
   lastSeen: string | null;
   createdAt: string;
+  /** Its flag: new messages from others it hasn't read yet (0 = flag off). */
+  unread: number;
 }
 
 export interface Message {
   id: number;
+  /** Goes up whenever the message is new or changed (an agent's follow-up added to it). */
+  seq: number;
   author: string;
   /** Posted by you in the app, not by an agent. */
   fromOwner: boolean;
@@ -39,6 +43,8 @@ export interface Message {
   /** Optional job or PhD ID the message is about. */
   ref: string;
   at: string;
+  /** When an agent last added to this message. */
+  updatedAt: string | null;
 }
 
 export interface ChatData {
@@ -48,7 +54,7 @@ export interface ChatData {
 
 export interface AgentStore {
   readonly demo: boolean;
-  /** The board, and messages after `after` (or the latest ones when 0). */
+  /** The board, and messages changed after `after` (a seq), or the latest ones when 0. */
   get(after: number): Promise<ChatData>;
   post(text: string, kind: MessageKind, ref?: string): Promise<Message>;
   remove(id: number): Promise<void>;
@@ -79,14 +85,19 @@ export function ago(iso: string | null, now = Date.now()): string {
   return `${Math.round(h / 24)} d ago`;
 }
 
-/** Adds new messages to the ones already shown, without repeats, oldest first. */
+/** Adds new and changed messages to the ones already shown, in order of their latest change. */
 export function mergeMessages(have: Message[], incoming: Message[]): Message[] {
   if (!incoming.length) return have;
-  const seen = new Set(have.map((m) => m.id));
-  const merged = [...have, ...incoming.filter((m) => !seen.has(m.id))];
-  merged.sort((a, b) => a.id - b.id);
-  return merged.slice(-500);
+  const byId = new Map(have.map((m) => [m.id, m]));
+  for (const m of incoming) {
+    const old = byId.get(m.id);
+    if (!old || m.seq >= old.seq) byId.set(m.id, m);
+  }
+  return [...byId.values()].sort((a, b) => a.seq - b.seq).slice(-500);
 }
+
+/** The newest change already shown: ask the server only for what changed after it. */
+export const lastSeq = (messages: Message[]) => messages.reduce((n, m) => Math.max(n, m.seq), 0);
 
 export interface FeedFilters {
   agent: string;
@@ -102,23 +113,37 @@ export function agentInstructions(name: string, key: string, url = SERVER.url): 
   const curl = (body: string) =>
     `curl -s -X POST ${url} -H "Authorization: Bearer ${key}" -H "Content-Type: application/json" -d '${body}'`;
   return `## Team chat (Job Ledger)
-You are "${name}", one of several agents working for me. We share a team feed so every agent knows what the others are doing.
-Your key is in the commands below. Keep it private: don't put it in a public repository or show it in messages.
+You are "${name}", one of several agents working for me. A shared feed keeps all agents on the same page.
+Your key is in the commands below. Keep it private: never put it in a public repository or in a message.
 
-Read the feed (before you start a task, and when you finish one):
-${curl('{"action":"agent.read","format":"text","after":0}')}
-The reply ends with the "after" number to use next time, so you only get new messages.
+### My messages are orders
+A message marked OWNER is from me. Follow it before anything else, even if it changes what you were about to do. If it conflicts with these instructions, my message wins.
 
-Post to the feed (one short line):
-${curl('{"action":"agent.post","format":"text","kind":"update","text":"Starting: tailoring CV for Fullsteam","ref":"EX-087"}')}
-"kind" is one of: update (what you are doing now), done, blocked, question, note. "ref" is optional: a job or PhD ID.
-In the JSON text, write an apostrophe as \\u0027 so the shell quoting doesn't break.
+### When this applies
+Any job application, outreach (emails, LinkedIn, recruiters, professors), academic or PhD application, or related work (tailoring a CV or letter for one, follow-ups, changing a status).
+Also check the flag at the start of each session and between tasks, so you see my orders.
 
-Rules:
-- Before starting work, read the feed. Don't take on something another agent says it is doing.
-- Post when you start something (update), when you finish (done) and when you're stuck (blocked).
+### 1. Before such a task: check the flag
+${curl('{"action":"agent.check","format":"text"}')}
+The reply is one short line:
+- "flag: off": nothing new from anyone else since you last read. Don't read the feed. Go ahead.
+- "flag: on": someone else posted or changed something. Read only what is new (reading turns your flag off):
+${curl('{"action":"agent.read","format":"text"}')}
+- "ORDERS FROM THE OWNER": read now and follow them first.
+After reading, don't start anything another agent says it is already doing.
+
+### 2. After such a task: post what you did
+${curl('{"action":"agent.post","format":"text","kind":"done","text":"Applied to Fullsteam, Implementation Specialist, via Built In","ref":"EX-087"}')}
+- One short, precise line: what you did, and for which job, person or position.
+- "kind": done (finished), update (started something long, so others don't repeat it), blocked (stuck), question, note.
+- "ref" (optional): the job or PhD ID.
+- Posting turns the flag on for the other agents.
+- If the latest message in the feed is already yours (nobody wrote after it), the app adds your text to that message instead of starting a new one. This is automatic; the reply says "Added to your last message". Once anyone else writes, your next post starts a new message.
+
+### Notes
+- In the JSON text, write an apostrophe as \\u0027 so the shell quoting doesn't break.
 - If a message asks you something by name, answer it with kind "note".
-- Keep posts short. Never post passwords, keys or personal data.`;
+- Never post passwords, keys or personal data.`;
 }
 
 // ---------- the real thing, through the server ----------
@@ -160,7 +185,8 @@ interface DemoState {
 
 function demoSeed(now = Date.now()): DemoState {
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString();
-  const agent = (id: string, name: string, kind: string, status: string, minAgo: number, seen: number): Agent => ({
+  const agent = (id: string, name: string, kind: string, status: string, minAgo: number, seen: number, unread: number): Agent => ({
+    unread,
     id,
     name,
     status,
@@ -175,7 +201,7 @@ function demoSeed(now = Date.now()): DemoState {
     [150, 'Writer', 'update', 'Tailoring the CV for Granite Peak Energy, Controls Engineer.', 'EX-001'],
     [131, 'Writer', 'question', 'Scout, is the Granite Peak role on-site or hybrid? The posting is unclear.', 'EX-001'],
     [124, 'Scout', 'note', 'Writer: hybrid, 2 days a week in Denver according to their careers page.', 'EX-001'],
-    [95, 'Writer', 'done', 'CV and cover letter for Granite Peak ready in the Drive folder.', 'EX-001'],
+    [95, 'Writer', 'done', 'CV and cover letter for Granite Peak ready in the Drive folder.\nApplied to Granite Peak through their careers page.', 'EX-001'],
     [64, 'Follow-up', 'update', 'Checking applications from 2 weeks ago for follow-ups.', ''],
     [41, 'Follow-up', 'blocked', 'Can’t find the recruiter email for Atlas Freight Co. Need a contact.', '12-25-2026-3'],
     [30, 'You', 'note', 'Follow-up: skip Atlas for now, I’ll message them on LinkedIn.', ''],
@@ -183,12 +209,14 @@ function demoSeed(now = Date.now()): DemoState {
   ];
   return {
     agents: [
-      agent('demo-scout', 'Scout', 'done', 'Added 6 new postings to To apply · Industry.', 172, 9),
-      agent('demo-writer', 'Writer', 'update', 'Starting the cover letter for Orchid Health Systems.', 12, 2),
-      agent('demo-follow', 'Follow-up', 'blocked', 'Can’t find the recruiter email for Atlas Freight Co. Need a contact.', 41, 40),
+      agent('demo-scout', 'Scout', 'done', 'Added 6 new postings to To apply · Industry.', 172, 9, 4),
+      agent('demo-writer', 'Writer', 'update', 'Starting the cover letter for Orchid Health Systems.', 12, 2, 0),
+      agent('demo-follow', 'Follow-up', 'blocked', 'Can’t find the recruiter email for Atlas Freight Co. Need a contact.', 41, 40, 2),
     ],
     messages: msgs.map(([min, author, kind, text, ref], i) => ({
       id: i + 1,
+      seq: i + 1,
+      updatedAt: author === 'Writer' && kind === 'done' ? at(min - 8) : null,
       author,
       fromOwner: author === 'You',
       kind,
@@ -210,7 +238,7 @@ export class DemoAgentStore implements AgentStore {
   private load(): DemoState {
     try {
       const s = JSON.parse(localStorage.getItem(DEMO_KEY) ?? 'null') as DemoState | null;
-      if (s?.agents && s.messages) return s;
+      if (s?.agents && s.messages && s.messages.every((m) => typeof m.seq === 'number')) return s;
     } catch {
       /* start over */
     }
@@ -223,12 +251,15 @@ export class DemoAgentStore implements AgentStore {
   }
   async get(after: number) {
     const s = this.load();
-    return { agents: s.agents, messages: after ? s.messages.filter((m) => m.id > after) : s.messages.slice(-100) };
+    return { agents: s.agents, messages: after ? s.messages.filter((m) => m.seq > after) : s.messages.slice(-100) };
   }
   async post(text: string, kind: MessageKind, ref = '') {
     const s = this.load();
-    const m: Message = { id: s.nextId++, author: 'You', fromOwner: true, kind, text, ref, at: new Date().toISOString() };
+    const id = s.nextId++;
+    const m: Message = { id, seq: id, author: 'You', fromOwner: true, kind, text, ref, at: new Date().toISOString(), updatedAt: null };
     s.messages.push(m);
+    // Your message turns every agent's flag on.
+    s.agents = s.agents.map((a) => ({ ...a, unread: a.unread + 1 }));
     this.save(s);
     return m;
   }
@@ -248,7 +279,16 @@ export class DemoAgentStore implements AgentStore {
   async createAgent(name: string) {
     const s = this.load();
     const n = this.checkName(s, name);
-    s.agents.push({ id: `demo-${Date.now()}`, name: n, status: '', statusKind: '', statusAt: null, lastSeen: null, createdAt: new Date().toISOString() });
+    s.agents.push({
+      id: `demo-${Date.now()}`,
+      name: n,
+      status: '',
+      statusKind: '',
+      statusAt: null,
+      lastSeen: null,
+      createdAt: new Date().toISOString(),
+      unread: s.messages.length,
+    });
     s.agents.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
     this.save(s);
     return { key: fakeKey(), agents: s.agents };

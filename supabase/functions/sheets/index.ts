@@ -7,7 +7,8 @@
 //    only place that holds the robot's key. Each account opens only the sheets it connected:
 //    one per tracker (jobs, and optionally PhD). A sheet belongs to one account and tracker.
 // 3. Agent chat: a person creates agent keys in the app; agents use them to read the shared
-//    feed ("agent.read") and post updates ("agent.post"). Keys are stored only as hashes.
+//    feed ("agent.read") and post updates ("agent.post"). "agent.check" is a tiny flag: is there
+//    anything new from others since this agent last read? Keys are stored only as hashes.
 //
 // Secrets (Supabase → Edge Functions → Secrets):
 //   GOOGLE_SERVICE_ACCOUNT  the robot's JSON key, pasted whole
@@ -109,6 +110,14 @@ function ensureSchema() {
           created_at timestamptz not null default now()
         )`;
       await tx`create index if not exists messages_user_id on job_ledger.messages (user_id, id)`;
+      // Every new or changed message gets the next "seq", so readers can ask for what changed since.
+      await tx`create sequence if not exists job_ledger.messages_seq`;
+      await tx`alter table job_ledger.messages add column if not exists seq bigint not null default nextval('job_ledger.messages_seq')`;
+      await tx`create index if not exists messages_user_seq on job_ledger.messages (user_id, seq)`;
+      // Set when an agent's follow-up post was added to its own latest message.
+      await tx`alter table job_ledger.messages add column if not exists updated_at timestamptz`;
+      // The flag: the newest change each agent has read. Changes by others after it are new to it.
+      await tx`alter table job_ledger.agents add column if not exists last_read_seq bigint not null default 0`;
     })
     .catch((e) => {
       schemaReady = null;
@@ -274,8 +283,6 @@ function sheets(path: string, method = 'GET', body?: unknown) {
   );
 }
 
-// ---------- requests ----------
-
 // ---------- agent chat ----------
 
 const KINDS = ['update', 'question', 'done', 'blocked', 'note'] as const;
@@ -292,39 +299,49 @@ const cleanName = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().sl
 
 interface MessageRow {
   id: string | number;
+  seq: string | number;
+  agent_id: string | null;
   author: string;
   from_owner: boolean;
   kind: string;
   body: string;
   ref: string;
   created_at: Date;
+  updated_at: Date | null;
 }
 const publicMessage = (m: MessageRow) => ({
   id: Number(m.id),
+  seq: Number(m.seq),
   author: m.author,
   fromOwner: m.from_owner,
   kind: m.kind,
   text: m.body,
   ref: m.ref,
   at: new Date(m.created_at).toISOString(),
+  updatedAt: m.updated_at ? new Date(m.updated_at).toISOString() : null,
 });
+type PublicMessage = ReturnType<typeof publicMessage>;
+const plainText = (text: string) => new Response(text, { headers: { ...cors, 'Content-Type': 'text/plain; charset=utf-8' } });
 
-/** Messages after `after`, oldest first; or the latest `limit` when `after` is 0. */
+/** Messages changed after `after` (a seq), oldest change first; or the latest `limit` when `after` is 0. */
 async function messagesFor(userId: string, after: number, limit: number) {
   const rows = after > 0
     ? await sql<MessageRow[]>`
-        select id, author, from_owner, kind, body, ref, created_at from job_ledger.messages
-        where user_id = ${userId} and id > ${after} order by id asc limit ${limit}`
+        select id, seq, agent_id, author, from_owner, kind, body, ref, created_at, updated_at from job_ledger.messages
+        where user_id = ${userId} and seq > ${after} order by seq asc limit ${limit}`
     : (await sql<MessageRow[]>`
-        select id, author, from_owner, kind, body, ref, created_at from job_ledger.messages
-        where user_id = ${userId} order by id desc limit ${limit}`).reverse();
+        select id, seq, agent_id, author, from_owner, kind, body, ref, created_at, updated_at from job_ledger.messages
+        where user_id = ${userId} order by seq desc limit ${limit}`).reverse();
   return rows.map(publicMessage);
 }
 
 async function agentBoard(userId: string) {
+  // unread: changes by others (another agent or the owner) after what this agent last read.
   const rows = await sql`
-    select id, name, status, status_kind, status_at, last_seen_at, created_at
-    from job_ledger.agents where user_id = ${userId} order by lower(name)`;
+    select a.id, a.name, a.status, a.status_kind, a.status_at, a.last_seen_at, a.created_at,
+      (select count(*)::int from job_ledger.messages m
+        where m.user_id = a.user_id and m.seq > a.last_read_seq and m.agent_id is distinct from a.id) as unread
+    from job_ledger.agents a where a.user_id = ${userId} order by lower(a.name)`;
   return rows.map((a) => ({
     id: a.id as string,
     name: a.name as string,
@@ -333,54 +350,141 @@ async function agentBoard(userId: string) {
     statusAt: a.status_at ? new Date(a.status_at).toISOString() : null,
     lastSeen: a.last_seen_at ? new Date(a.last_seen_at).toISOString() : null,
     createdAt: new Date(a.created_at).toISOString(),
+    unread: Number(a.unread),
   }));
+}
+
+function prune(userId: string) {
+  // Keep the feed from growing forever.
+  if (Math.random() >= 0.02) return;
+  return sql`
+    delete from job_ledger.messages where user_id = ${userId} and id <= (
+      select id from job_ledger.messages where user_id = ${userId} order by id desc offset ${KEEP_MESSAGES} limit 1)`;
 }
 
 async function addMessage(userId: string, m: { agentId: string | null; author: string; fromOwner: boolean; kind: string; text: string; ref: string }) {
   const [row] = await sql<MessageRow[]>`
     insert into job_ledger.messages (user_id, agent_id, author, from_owner, kind, body, ref)
     values (${userId}, ${m.agentId}, ${m.author}, ${m.fromOwner}, ${m.kind}, ${m.text}, ${m.ref})
-    returning id, author, from_owner, kind, body, ref, created_at`;
-  // Keep the feed from growing forever.
-  if (Math.random() < 0.02) {
-    await sql`
-      delete from job_ledger.messages where user_id = ${userId} and id <= (
-        select id from job_ledger.messages where user_id = ${userId} order by id desc offset ${KEEP_MESSAGES} limit 1)`;
-  }
+    returning id, seq, agent_id, author, from_owner, kind, body, ref, created_at, updated_at`;
+  await prune(userId);
   return publicMessage(row);
 }
 
+/**
+ * The "own flag": when the newest message in the feed is this agent's (nobody wrote after it),
+ * a new post is added to that message instead of starting another one. It gets a new seq, so
+ * other agents' flags go on again and the app shows the change.
+ */
+async function postAsAgent(userId: string, agent: { id: string; name: string }, kind: string, text: string, ref: string) {
+  return await sql.begin(async (tx) => {
+    // One post at a time per account, so two agents can't both think they wrote last.
+    await tx`select pg_advisory_xact_lock(hashtext(${userId}))`;
+    const [last] = await tx<MessageRow[]>`
+      select id, seq, agent_id, author, from_owner, kind, body, ref, created_at, updated_at from job_ledger.messages where user_id = ${userId} order by seq desc limit 1`;
+    const combined = last && last.agent_id === agent.id ? `${last.body}\n${text}` : null;
+    if (last && combined && combined.length <= MAX_TEXT) {
+      const refs = [...new Set([last.ref, ref].flatMap((r) => r.split(', ')).filter(Boolean))].join(', ').slice(0, 60);
+      const [row] = await tx<MessageRow[]>`
+        update job_ledger.messages
+        set body = ${combined}, kind = ${kind}, ref = ${refs}, updated_at = now(), seq = nextval('job_ledger.messages_seq')
+        where id = ${last.id} returning id, seq, agent_id, author, from_owner, kind, body, ref, created_at, updated_at`;
+      return { message: publicMessage(row), combined: true };
+    }
+    const [row] = await tx<MessageRow[]>`
+      insert into job_ledger.messages (user_id, agent_id, author, from_owner, kind, body, ref)
+      values (${userId}, ${agent.id}, ${agent.name}, false, ${kind}, ${text}, ${ref})
+      returning id, seq, agent_id, author, from_owner, kind, body, ref, created_at, updated_at`;
+    return { message: publicMessage(row), combined: false };
+  });
+}
+
+/** Whether there's anything new from others for this agent, and whether the newest message is its own. */
+async function flagFor(agent: { id: string; user_id: string; last_read_seq: string | number }) {
+  const [r] = await sql`
+    select
+      (select count(*)::int from job_ledger.messages
+        where user_id = ${agent.user_id} and seq > ${agent.last_read_seq} and agent_id is distinct from ${agent.id}) as n,
+      (select coalesce(string_agg(distinct author, ', '), '') from job_ledger.messages
+        where user_id = ${agent.user_id} and seq > ${agent.last_read_seq} and agent_id is distinct from ${agent.id}) as authors,
+      (select count(*)::int from job_ledger.messages
+        where user_id = ${agent.user_id} and seq > ${agent.last_read_seq} and from_owner) as owner,
+      (select agent_id = ${agent.id} from job_ledger.messages where user_id = ${agent.user_id} order by seq desc limit 1) as mine`;
+  return {
+    flag: r.n > 0,
+    new: r.n as number,
+    /** New messages from the owner: orders, to read and follow before anything else. */
+    fromOwner: r.owner as number,
+    from: r.authors ? String(r.authors).split(', ') : [],
+    mine: r.mine === true,
+  };
+}
+
+const flagText = (f: Awaited<ReturnType<typeof flagFor>>) =>
+  (f.fromOwner ? `ORDERS FROM THE OWNER: ${f.fromOwner} new. Read now with agent.read and follow them before anything else. ` : '') +
+  (f.flag ? `flag: on (${f.new} new from ${f.from.join(', ')}). Read them with agent.read.` : 'flag: off. Nothing new; no need to read.') +
+  (f.mine ? ' The latest message is yours: your next post will be added to it.' : '');
+
 /** One line per message, to keep what agents read short. */
-function asText(messages: ReturnType<typeof publicMessage>[], board: Awaited<ReturnType<typeof agentBoard>>) {
+function asText(messages: PublicMessage[], board: Awaited<ReturnType<typeof agentBoard>>, you: string, skipped: number) {
   const time = (iso: string) => iso.slice(5, 16).replace('T', ' ');
-  const lines = ['# Team status'];
+  const lines = ['# What each agent is doing'];
   for (const a of board) {
+    if (a.name === you) continue;
     lines.push(`- ${a.name}: ${a.status ? `[${a.statusKind}] ${a.status} (${time(a.statusAt!)} UTC)` : 'no status yet'}`);
   }
-  lines.push('', messages.length ? '# Messages (oldest first, times in UTC)' : '# No new messages');
+  if (lines.length === 1) lines.push('- (no other agents yet)');
+  lines.push('', messages.length ? '# New messages (oldest first, times in UTC)' : '# No new messages');
+  if (skipped > 0) lines.push(`(${skipped} older new messages not shown)`);
   for (const m of messages) {
-    lines.push(`#${m.id} ${time(m.at)} ${m.author}${m.fromOwner ? ' (owner)' : ''} [${m.kind}]${m.ref ? ` {${m.ref}}` : ''}: ${m.text}`);
+    const edited = m.updatedAt ? ` (added to at ${time(m.updatedAt)})` : '';
+    lines.push(`#${m.id} ${time(m.at)}${edited} ${m.author}${m.fromOwner ? ' (OWNER: follow this)' : ''} [${m.kind}]${m.ref ? ` {${m.ref}}` : ''}: ${m.text}`);
   }
-  if (messages.length) lines.push('', `Next time, read with "after": ${messages[messages.length - 1].id}`);
+  lines.push('', 'Your flag is now off.');
   return lines.join('\n');
 }
 
-/** Requests made with an agent key: read the feed, post to it. */
+/** Requests made with an agent key: check the flag, read the feed, post to it. */
 async function agentRequest(req: Request, input: Record<string, unknown>) {
   const key = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
   if (!key.startsWith('jla_') || key.length > 100) return fail('Send your agent key as "Authorization: Bearer jla_…".', 401);
-  const [agent] = await sql`select id, user_id, name from job_ledger.agents where key_hash = ${await tokenHash(key)}`;
+  const [agent] = await sql<{ id: string; user_id: string; name: string; last_read_seq: string }[]>`
+    update job_ledger.agents set last_seen_at = now() where key_hash = ${await tokenHash(key)}
+    returning id, user_id, name, last_read_seq`;
   if (!agent) return fail('That agent key is not valid. It may have been removed in Job Ledger.', 401);
   const userId: string = agent.user_id;
-  await sql`update job_ledger.agents set last_seen_at = now() where id = ${agent.id}`;
   const plain = input.format === 'text';
 
+  if (input.action === 'agent.check') {
+    const f = await flagFor(agent);
+    return plain ? plainText(flagText(f)) : json(f);
+  }
+
   if (input.action === 'agent.read') {
-    const after = Math.max(0, Math.floor(Number(input.after) || 0));
     const limit = Math.min(50, Math.max(1, Math.floor(Number(input.limit) || 20)));
-    const [messages, board] = await Promise.all([messagesFor(userId, after, limit), agentBoard(userId)]);
-    if (plain) return new Response(asText(messages, board), { headers: { ...cors, 'Content-Type': 'text/plain; charset=utf-8' } });
-    return json({ you: agent.name, agents: board, messages });
+    let messages: PublicMessage[];
+    let skipped = 0;
+    if (input.after !== undefined) {
+      messages = await messagesFor(userId, Math.max(0, Math.floor(Number(input.after) || 0)), limit);
+    } else {
+      // What changed since this agent last read, not counting its own posts; the newest `limit` of them.
+      const rows = await sql<MessageRow[]>`
+        select id, seq, agent_id, author, from_owner, kind, body, ref, created_at, updated_at from job_ledger.messages
+        where user_id = ${userId} and seq > ${agent.last_read_seq} and agent_id is distinct from ${agent.id}
+        order by seq desc limit ${limit + 1}`;
+      const [{ n }] = await sql`
+        select count(*)::int as n from job_ledger.messages
+        where user_id = ${userId} and seq > ${agent.last_read_seq} and agent_id is distinct from ${agent.id}`;
+      messages = rows.slice(0, limit).reverse().map(publicMessage);
+      skipped = Math.max(0, n - messages.length);
+    }
+    // Reading turns the flag off: up to the newest change in the feed when everything new was shown.
+    const [{ top }] = await sql`select coalesce(max(seq), 0) as top from job_ledger.messages where user_id = ${userId}`;
+    const readTo = input.after !== undefined && messages.length === limit ? messages[messages.length - 1].seq : Number(top);
+    await sql`update job_ledger.agents set last_read_seq = greatest(last_read_seq, ${readTo}) where id = ${agent.id}`;
+    const board = await agentBoard(userId);
+    if (plain) return plainText(asText(messages, board, agent.name, skipped));
+    return json({ you: agent.name, agents: board, messages, skipped });
   }
 
   if (input.action === 'agent.post') {
@@ -388,20 +492,21 @@ async function agentRequest(req: Request, input: Record<string, unknown>) {
     if (!text) return fail('Write something in "text".');
     const [{ n }] = await sql`
       select count(*)::int as n from job_ledger.messages
-      where agent_id = ${agent.id} and created_at > now() - interval '1 minute'`;
+      where agent_id = ${agent.id} and coalesce(updated_at, created_at) > now() - interval '1 minute'`;
     if (n >= PER_MINUTE) return fail(`Slow down: at most ${PER_MINUTE} messages a minute per agent.`, 429);
     const kind = kindOfMessage(input.kind);
-    const message = await addMessage(userId, { agentId: agent.id, author: agent.name, fromOwner: false, kind, text, ref: cleanRef(input.ref) });
-    // What the agent is doing now: its latest update, unless it sent a separate "status".
+    const { message, combined } = await postAsAgent(userId, agent, kind, text, cleanRef(input.ref));
+    if (!combined) await prune(userId);
+    // What the agent is doing now: its latest post, unless it sent a separate "status".
     const status = input.status !== undefined ? cleanText(input.status).slice(0, 200) : kind === 'note' ? null : text.slice(0, 200);
     if (status !== null) {
       await sql`update job_ledger.agents set status = ${status}, status_kind = ${kind}, status_at = now() where id = ${agent.id}`;
     }
-    if (plain) return new Response(`Posted as #${message.id}.`, { headers: { ...cors, 'Content-Type': 'text/plain; charset=utf-8' } });
-    return json({ message });
+    if (plain) return plainText(combined ? `Added to your last message #${message.id}.` : `Posted as #${message.id}.`);
+    return json({ message, combined });
   }
 
-  return fail('Unknown agent action. Use "agent.read" or "agent.post".');
+  return fail('Unknown agent action. Use "agent.check", "agent.read" or "agent.post".');
 }
 
 /** Requests from the app (a logged-in person): see the board and feed, post, manage agent keys. */

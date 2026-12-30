@@ -2256,3 +2256,22 @@ tr:hover .fav,
     margin-left: 20px;
   }
 }
+.agent-flag {
+  align-self: flex-start;
+  font-size: 11px;
+  font-family: var(--mono);
+  color: var(--ink-3);
+}
+.agent-flag.is-on {
+  color: var(--due);
+}
+.agent-flag.is-on::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--due);
+  vertical-align: 1px;
+}

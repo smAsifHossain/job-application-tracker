@@ -10,6 +10,7 @@ import {
   filterMessages,
   isActive,
   kindOf,
+  lastSeq,
   mergeMessages,
   type Agent,
   type AgentStore,
@@ -29,10 +30,13 @@ type View = 'team' | 'setup';
 type Modal =
   | { kind: 'add' }
   | { kind: 'key'; name: string; key: string; fresh: boolean }
+  | { kind: 'instructions'; name: string }
   | { kind: 'rename'; agent: Agent }
   | { kind: 'remove'; agent: Agent }
   | { kind: 'newKey'; agent: Agent }
   | { kind: 'delete'; message: Message };
+
+const KEY_PLACEHOLDER = 'PASTE_YOUR_KEY_HERE';
 
 const TONE: Record<MessageKind, string> = { update: 'reply', done: 'ok', blocked: 'bad', question: 'wait', note: 'muted' };
 
@@ -64,7 +68,7 @@ export function AgentsApp(props: {
   const [busy, setBusy] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [, tick] = useState(0);
-  const lastId = useRef(0);
+  const seenSeq = useRef(0);
   const loading = useRef(false);
   const toastId = useRef(0);
 
@@ -89,13 +93,10 @@ export function AgentsApp(props: {
       loading.current = true;
       if (!opts.silent) setSyncing(true);
       try {
-        const data = await store.get(lastId.current);
+        const data = await store.get(seenSeq.current);
         setAgents(data.agents);
-        setMessages((have) => {
-          const next = mergeMessages(have, data.messages);
-          lastId.current = next.length ? next[next.length - 1].id : lastId.current;
-          return next;
-        });
+        seenSeq.current = Math.max(seenSeq.current, lastSeq(data.messages));
+        setMessages((have) => mergeMessages(have, data.messages));
         setLastSync(Date.now());
         setLoadError(null);
       } catch (e) {
@@ -150,7 +151,9 @@ export function AgentsApp(props: {
     const m = await run(() => store.post(text, kind));
     if (!m) return false;
     setMessages((have) => mergeMessages(have, [m]));
-    lastId.current = Math.max(lastId.current, m.id);
+    seenSeq.current = Math.max(seenSeq.current, m.seq);
+    // Your message turns the other agents' flags on; the next check shows it.
+    void refresh({ silent: true });
     return true;
   }
 
@@ -230,6 +233,7 @@ export function AgentsApp(props: {
             busy={busy}
             onAdd={() => setModal({ kind: 'add' })}
             onRename={(a) => setModal({ kind: 'rename', agent: a })}
+            onInstructions={(a) => setModal({ kind: 'instructions', name: a.name })}
             onNewKey={(a) => setModal({ kind: 'newKey', agent: a })}
             onRemove={(a) => setModal({ kind: 'remove', agent: a })}
           />
@@ -269,6 +273,7 @@ export function AgentsApp(props: {
         />
       )}
       {modal?.kind === 'key' && <KeyDialog name={modal.name} agentKey={modal.key} fresh={modal.fresh} demo={demo} onClose={() => setModal(null)} />}
+      {modal?.kind === 'instructions' && <KeyDialog name={modal.name} agentKey={KEY_PLACEHOLDER} fresh={false} demo={demo} onClose={() => setModal(null)} />}
       {modal?.kind === 'newKey' && (
         <Dialog
           title={`New key for ${modal.agent.name}?`}
@@ -449,6 +454,11 @@ function TeamView({ agents, messages, filters, onFilter, busy, onSend, onDelete,
                   <time className="msg-time mono" dateTime={m.at} title={new Date(m.at).toLocaleString()}>
                     {timeLabel(m.at)}
                   </time>
+                  {m.updatedAt && (
+                    <span className="msg-time mono" title="The agent added to its own message because nobody wrote after it.">
+                      · added to {timeLabel(m.updatedAt)}
+                    </span>
+                  )}
                   <button type="button" className="msg-delete link-btn" onClick={() => onDelete(m)} aria-label={`Delete message ${m.id}`}>
                     Delete
                   </button>
@@ -475,6 +485,12 @@ function AgentCard({ agent: a, onPick, picked }: { agent: Agent; onPick: () => v
         <span className={active ? 'presence is-on' : 'presence'} aria-hidden />
         <strong>{a.name}</strong>
         <span className="agent-seen mono">{active ? 'active' : a.lastSeen ? `seen ${ago(a.lastSeen)}` : 'not connected yet'}</span>
+      </span>
+      <span
+        className={a.unread ? 'agent-flag is-on' : 'agent-flag'}
+        title={a.unread ? 'Its flag is on: it will read these at its next check.' : 'Its flag is off: it has read everything others wrote.'}
+      >
+        {a.unread ? `Flag on · ${a.unread} unread` : 'Flag off · caught up'}
       </span>
       {a.status ? (
         <>
@@ -520,7 +536,7 @@ function Composer({ busy, onSend }: { busy: boolean; onSend: (text: string, kind
             </option>
           ))}
         </select>
-        <span className="field-hint hide-narrow">Ctrl + Enter to send</span>
+        <span className="field-hint hide-narrow">Agents follow your messages as orders · Ctrl + Enter to send</span>
         <button type="submit" className="btn btn-primary" disabled={busy || !text.trim()}>
           Send
         </button>
@@ -542,12 +558,13 @@ const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { h
 
 // ---------- agents and keys ----------
 
-function SetupView({ agents, demo, busy, onAdd, onRename, onNewKey, onRemove }: {
+function SetupView({ agents, demo, busy, onAdd, onRename, onInstructions, onNewKey, onRemove }: {
   agents: Agent[];
   demo: boolean;
   busy: boolean;
   onAdd: () => void;
   onRename: (a: Agent) => void;
+  onInstructions: (a: Agent) => void;
   onNewKey: (a: Agent) => void;
   onRemove: (a: Agent) => void;
 }) {
@@ -570,6 +587,9 @@ function SetupView({ agents, demo, busy, onAdd, onRename, onNewKey, onRemove }: 
                   <span className="mono faint">{a.lastSeen ? `last seen ${ago(a.lastSeen)}` : 'hasn’t connected yet'}</span>
                 </span>
                 <span className="agent-row-actions">
+                  <button type="button" className="btn btn-small btn-ghost" onClick={() => onInstructions(a)}>
+                    Instructions
+                  </button>
                   <button type="button" className="btn btn-small btn-ghost" onClick={() => onRename(a)} disabled={busy}>
                     Rename
                   </button>
@@ -600,11 +620,21 @@ function SetupView({ agents, demo, busy, onAdd, onRename, onNewKey, onRemove }: 
             session. Keep the key out of public repositories.
           </li>
           <li>
-            <strong>The agent reads the feed</strong> before starting work and posts when it starts, finishes or gets stuck. Its latest
-            post becomes its status on the board.
+            <strong>After a job, outreach or academic task</strong>, the agent posts one short line saying what it did. Its latest post
+            becomes its status on the board.
           </li>
           <li>
-            <strong>You can post too</strong>, from the Team feed, to steer them. Agents see your messages marked as from the owner.
+            <strong>The flag saves reading.</strong> Before a job, outreach or academic task, an agent asks for its flag: a one-line answer.
+            If nobody else wrote since it last read, the flag is off and it reads nothing. If the flag is on, it reads only the new messages.
+            The board shows each agent’s flag.
+          </li>
+          <li>
+            <strong>One message per turn.</strong> If an agent posts again before anyone else writes, its text is added to its own last
+            message instead of starting a new one.
+          </li>
+          <li>
+            <strong>Your messages are orders.</strong> Write in the Team feed and agents see it marked OWNER. Their flag check calls it
+            out first, and they follow it before anything else.
           </li>
         </ol>
         <p className="muted">
@@ -661,6 +691,7 @@ function NameDialog({ title, intro, confirm, initial = '', busy, onClose, onSave
 
 function KeyDialog({ name, agentKey, fresh, demo, onClose }: { name: string; agentKey: string; fresh: boolean; demo: boolean; onClose: () => void }) {
   const text = agentInstructions(name, agentKey);
+  const placeholder = agentKey === KEY_PLACEHOLDER;
   const [copied, setCopied] = useState<'all' | 'key' | null>(null);
   const copy = async (what: 'all' | 'key') => {
     try {
@@ -674,13 +705,15 @@ function KeyDialog({ name, agentKey, fresh, demo, onClose }: { name: string; age
   return (
     <Dialog
       wide
-      title={fresh ? `${name} is ready` : `New key for ${name}`}
+      title={fresh ? `${name} is ready` : placeholder ? `Instructions for ${name}` : `New key for ${name}`}
       onClose={onClose}
       actions={
         <>
-          <button type="button" className="btn" onClick={() => void copy('key')}>
-            {copied === 'key' ? 'Key copied' : 'Copy key only'}
-          </button>
+          {!placeholder && (
+            <button type="button" className="btn" onClick={() => void copy('key')}>
+              {copied === 'key' ? 'Key copied' : 'Copy key only'}
+            </button>
+          )}
           <button type="button" className="btn btn-primary" onClick={() => void copy('all')}>
             {copied === 'all' ? 'Copied' : 'Copy instructions'}
           </button>
@@ -691,7 +724,12 @@ function KeyDialog({ name, agentKey, fresh, demo, onClose }: { name: string; age
       }
     >
       <p>
-        Paste these instructions into {name}. {demo ? 'This is sample data, so the key is made up and won’t work.' : 'The key is shown only now. If you lose it, make a new one.'}
+        Paste these instructions into {name}.{' '}
+        {placeholder
+          ? `Replace ${KEY_PLACEHOLDER} (it appears 3 times) with ${name}’s key. If you no longer have it, use New key instead.`
+          : demo
+            ? 'This is sample data, so the key is made up and won’t work.'
+            : 'The key is shown only now. If you lose it, make a new one.'}
       </p>
       <pre className="instructions mono">{text}</pre>
     </Dialog>

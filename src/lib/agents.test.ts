@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DemoAgentStore, agentInstructions, ago, filterMessages, isActive, mergeMessages, type Agent, type Message } from './agents';
+import { DemoAgentStore, agentInstructions, ago, filterMessages, isActive, lastSeq, mergeMessages, type Agent, type Message } from './agents';
 
-const msg = (id: number, author = 'Scout', kind = 'update'): Message => ({
+const msg = (id: number, author = 'Scout', kind = 'update', seq = id): Message => ({
   id,
+  seq,
+  updatedAt: null,
   author,
   fromOwner: false,
   kind,
@@ -15,6 +17,14 @@ describe('agent chat helpers', () => {
   it('merges new messages in order without repeats', () => {
     const merged = mergeMessages([msg(1), msg(2)], [msg(2), msg(4), msg(3)]);
     expect(merged.map((m) => m.id)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('replaces a message an agent added to and moves it to the latest change', () => {
+    const combined = { ...msg(2, 'Scout', 'done', 5), text: 'message 2\nand more' };
+    const merged = mergeMessages([msg(1), msg(2), msg(3)], [combined]);
+    expect(merged.map((m) => m.id)).toEqual([1, 3, 2]);
+    expect(merged[2].text).toBe('message 2\nand more');
+    expect(lastSeq(merged)).toBe(5);
   });
 
   it('filters by agent and by type', () => {
@@ -38,7 +48,8 @@ describe('agent chat helpers', () => {
     expect(text).toContain('You are "Scout"');
     expect(text).toContain('Authorization: Bearer jla_abc');
     const bodies = [...text.matchAll(/-d '([^']+)'/g)].map((m) => JSON.parse(m[1]));
-    expect(bodies.map((b) => b.action)).toEqual(['agent.read', 'agent.post']);
+    expect(bodies.map((b) => b.action)).toEqual(['agent.check', 'agent.read', 'agent.post']);
+    expect(text).toContain('My messages are orders');
   });
 });
 
@@ -70,6 +81,7 @@ describe('sample agents', () => {
     expect((await store.get(last)).messages).toEqual([]);
     const m = await store.post('Writer, do Fullsteam next.', 'note');
     expect(m.fromOwner).toBe(true);
+    expect((await store.get(0)).agents.every((a) => a.unread > 0)).toBe(true);
     expect((await store.get(last)).messages.map((x) => x.id)).toEqual([m.id]);
   });
 });
