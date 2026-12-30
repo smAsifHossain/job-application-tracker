@@ -6,6 +6,8 @@
 //    shared with the app's Google service account ("robot"), and this function is the
 //    only place that holds the robot's key. Each account opens only the sheets it connected:
 //    one per tracker (jobs, and optionally PhD). A sheet belongs to one account and tracker.
+// 3. Agent chat: a person creates agent keys in the app; agents use them to read the shared
+//    feed ("agent.read") and post updates ("agent.post"). Keys are stored only as hashes.
 //
 // Secrets (Supabase → Edge Functions → Secrets):
 //   GOOGLE_SERVICE_ACCOUNT  the robot's JSON key, pasted whole
@@ -80,6 +82,33 @@ function ensureSchema() {
         await tx`alter table job_ledger.trackers drop constraint trackers_pkey`;
         await tx`alter table job_ledger.trackers add primary key (user_id, kind)`;
       }
+      // Agent chat: each agent has its own key (only a hash is stored) and posts to its owner's feed.
+      await tx`
+        create table if not exists job_ledger.agents (
+          id uuid primary key default gen_random_uuid(),
+          user_id uuid not null references job_ledger.users on delete cascade,
+          name text not null,
+          key_hash text not null unique,
+          status text not null default '',
+          status_kind text not null default '',
+          status_at timestamptz,
+          last_seen_at timestamptz,
+          created_at timestamptz not null default now()
+        )`;
+      await tx`create unique index if not exists agents_user_name on job_ledger.agents (user_id, lower(name))`;
+      await tx`
+        create table if not exists job_ledger.messages (
+          id bigserial primary key,
+          user_id uuid not null references job_ledger.users on delete cascade,
+          agent_id uuid references job_ledger.agents on delete set null,
+          author text not null,
+          from_owner boolean not null default false,
+          kind text not null default 'update',
+          body text not null,
+          ref text not null default '',
+          created_at timestamptz not null default now()
+        )`;
+      await tx`create index if not exists messages_user_id on job_ledger.messages (user_id, id)`;
     })
     .catch((e) => {
       schemaReady = null;
@@ -247,6 +276,208 @@ function sheets(path: string, method = 'GET', body?: unknown) {
 
 // ---------- requests ----------
 
+// ---------- agent chat ----------
+
+const KINDS = ['update', 'question', 'done', 'blocked', 'note'] as const;
+const kindOfMessage = (v: unknown) => (KINDS.includes(v as never) ? (v as string) : 'update');
+const MAX_TEXT = 4000;
+const MAX_AGENTS = 20;
+const KEEP_MESSAGES = 5000;
+const PER_MINUTE = 30;
+const ONLINE_MINUTES = 15;
+
+const cleanText = (v: unknown) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, MAX_TEXT);
+const cleanRef = (v: unknown) => String(v ?? '').trim().slice(0, 60);
+const cleanName = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+
+interface MessageRow {
+  id: string | number;
+  author: string;
+  from_owner: boolean;
+  kind: string;
+  body: string;
+  ref: string;
+  created_at: Date;
+}
+const publicMessage = (m: MessageRow) => ({
+  id: Number(m.id),
+  author: m.author,
+  fromOwner: m.from_owner,
+  kind: m.kind,
+  text: m.body,
+  ref: m.ref,
+  at: new Date(m.created_at).toISOString(),
+});
+
+/** Messages after `after`, oldest first; or the latest `limit` when `after` is 0. */
+async function messagesFor(userId: string, after: number, limit: number) {
+  const rows = after > 0
+    ? await sql<MessageRow[]>`
+        select id, author, from_owner, kind, body, ref, created_at from job_ledger.messages
+        where user_id = ${userId} and id > ${after} order by id asc limit ${limit}`
+    : (await sql<MessageRow[]>`
+        select id, author, from_owner, kind, body, ref, created_at from job_ledger.messages
+        where user_id = ${userId} order by id desc limit ${limit}`).reverse();
+  return rows.map(publicMessage);
+}
+
+async function agentBoard(userId: string) {
+  const rows = await sql`
+    select id, name, status, status_kind, status_at, last_seen_at, created_at
+    from job_ledger.agents where user_id = ${userId} order by lower(name)`;
+  return rows.map((a) => ({
+    id: a.id as string,
+    name: a.name as string,
+    status: a.status as string,
+    statusKind: a.status_kind as string,
+    statusAt: a.status_at ? new Date(a.status_at).toISOString() : null,
+    lastSeen: a.last_seen_at ? new Date(a.last_seen_at).toISOString() : null,
+    createdAt: new Date(a.created_at).toISOString(),
+  }));
+}
+
+async function addMessage(userId: string, m: { agentId: string | null; author: string; fromOwner: boolean; kind: string; text: string; ref: string }) {
+  const [row] = await sql<MessageRow[]>`
+    insert into job_ledger.messages (user_id, agent_id, author, from_owner, kind, body, ref)
+    values (${userId}, ${m.agentId}, ${m.author}, ${m.fromOwner}, ${m.kind}, ${m.text}, ${m.ref})
+    returning id, author, from_owner, kind, body, ref, created_at`;
+  // Keep the feed from growing forever.
+  if (Math.random() < 0.02) {
+    await sql`
+      delete from job_ledger.messages where user_id = ${userId} and id <= (
+        select id from job_ledger.messages where user_id = ${userId} order by id desc offset ${KEEP_MESSAGES} limit 1)`;
+  }
+  return publicMessage(row);
+}
+
+/** One line per message, to keep what agents read short. */
+function asText(messages: ReturnType<typeof publicMessage>[], board: Awaited<ReturnType<typeof agentBoard>>) {
+  const time = (iso: string) => iso.slice(5, 16).replace('T', ' ');
+  const lines = ['# Team status'];
+  for (const a of board) {
+    lines.push(`- ${a.name}: ${a.status ? `[${a.statusKind}] ${a.status} (${time(a.statusAt!)} UTC)` : 'no status yet'}`);
+  }
+  lines.push('', messages.length ? '# Messages (oldest first, times in UTC)' : '# No new messages');
+  for (const m of messages) {
+    lines.push(`#${m.id} ${time(m.at)} ${m.author}${m.fromOwner ? ' (owner)' : ''} [${m.kind}]${m.ref ? ` {${m.ref}}` : ''}: ${m.text}`);
+  }
+  if (messages.length) lines.push('', `Next time, read with "after": ${messages[messages.length - 1].id}`);
+  return lines.join('\n');
+}
+
+/** Requests made with an agent key: read the feed, post to it. */
+async function agentRequest(req: Request, input: Record<string, unknown>) {
+  const key = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
+  if (!key.startsWith('jla_') || key.length > 100) return fail('Send your agent key as "Authorization: Bearer jla_…".', 401);
+  const [agent] = await sql`select id, user_id, name from job_ledger.agents where key_hash = ${await tokenHash(key)}`;
+  if (!agent) return fail('That agent key is not valid. It may have been removed in Job Ledger.', 401);
+  const userId: string = agent.user_id;
+  await sql`update job_ledger.agents set last_seen_at = now() where id = ${agent.id}`;
+  const plain = input.format === 'text';
+
+  if (input.action === 'agent.read') {
+    const after = Math.max(0, Math.floor(Number(input.after) || 0));
+    const limit = Math.min(50, Math.max(1, Math.floor(Number(input.limit) || 20)));
+    const [messages, board] = await Promise.all([messagesFor(userId, after, limit), agentBoard(userId)]);
+    if (plain) return new Response(asText(messages, board), { headers: { ...cors, 'Content-Type': 'text/plain; charset=utf-8' } });
+    return json({ you: agent.name, agents: board, messages });
+  }
+
+  if (input.action === 'agent.post') {
+    const text = cleanText(input.text);
+    if (!text) return fail('Write something in "text".');
+    const [{ n }] = await sql`
+      select count(*)::int as n from job_ledger.messages
+      where agent_id = ${agent.id} and created_at > now() - interval '1 minute'`;
+    if (n >= PER_MINUTE) return fail(`Slow down: at most ${PER_MINUTE} messages a minute per agent.`, 429);
+    const kind = kindOfMessage(input.kind);
+    const message = await addMessage(userId, { agentId: agent.id, author: agent.name, fromOwner: false, kind, text, ref: cleanRef(input.ref) });
+    // What the agent is doing now: its latest update, unless it sent a separate "status".
+    const status = input.status !== undefined ? cleanText(input.status).slice(0, 200) : kind === 'note' ? null : text.slice(0, 200);
+    if (status !== null) {
+      await sql`update job_ledger.agents set status = ${status}, status_kind = ${kind}, status_at = now() where id = ${agent.id}`;
+    }
+    if (plain) return new Response(`Posted as #${message.id}.`, { headers: { ...cors, 'Content-Type': 'text/plain; charset=utf-8' } });
+    return json({ message });
+  }
+
+  return fail('Unknown agent action. Use "agent.read" or "agent.post".');
+}
+
+/** Requests from the app (a logged-in person): see the board and feed, post, manage agent keys. */
+async function chatRequest(user: User, input: Record<string, unknown>) {
+  const userId = user.id;
+
+  if (input.action === 'chat.get') {
+    const after = Math.max(0, Math.floor(Number(input.after) || 0));
+    const [messages, agents] = await Promise.all([messagesFor(userId, after, after ? 200 : 100), agentBoard(userId)]);
+    return json({ agents, messages, onlineMinutes: ONLINE_MINUTES });
+  }
+
+  if (input.action === 'chat.post') {
+    const text = cleanText(input.text);
+    if (!text) return fail('Write a message first.');
+    const message = await addMessage(userId, {
+      agentId: null,
+      author: user.display_name || user.username,
+      fromOwner: true,
+      kind: kindOfMessage(input.kind ?? 'note'),
+      text,
+      ref: cleanRef(input.ref),
+    });
+    return json({ message });
+  }
+
+  if (input.action === 'chat.delete') {
+    await sql`delete from job_ledger.messages where user_id = ${userId} and id = ${Math.floor(Number(input.id) || 0)}`;
+    return json({ ok: true });
+  }
+
+  if (input.action === 'agents.create') {
+    const name = cleanName(input.name);
+    if (!name) return fail('Give the agent a name.');
+    const [{ n }] = await sql`select count(*)::int as n from job_ledger.agents where user_id = ${userId}`;
+    if (n >= MAX_AGENTS) return fail(`You can have up to ${MAX_AGENTS} agents. Remove one first.`);
+    const s = await newSession();
+    const key = `jla_${s.token}`;
+    try {
+      await sql`insert into job_ledger.agents (user_id, name, key_hash) values (${userId}, ${name}, ${await tokenHash(key)})`;
+    } catch (e) {
+      if (String(e).includes('agents_user_name')) return fail(`You already have an agent called “${name}”.`, 409);
+      throw e;
+    }
+    return json({ key, agents: await agentBoard(userId) });
+  }
+
+  if (input.action === 'agents.newKey') {
+    const s = await newSession();
+    const key = `jla_${s.token}`;
+    const res = await sql`
+      update job_ledger.agents set key_hash = ${await tokenHash(key)} where id = ${String(input.id ?? '')}::uuid and user_id = ${userId}`;
+    if (!res.count) return fail('That agent no longer exists.', 404);
+    return json({ key });
+  }
+
+  if (input.action === 'agents.rename') {
+    const name = cleanName(input.name);
+    if (!name) return fail('Give the agent a name.');
+    try {
+      await sql`update job_ledger.agents set name = ${name} where id = ${String(input.id ?? '')}::uuid and user_id = ${userId}`;
+    } catch (e) {
+      if (String(e).includes('agents_user_name')) return fail(`You already have an agent called “${name}”.`, 409);
+      throw e;
+    }
+    return json({ agents: await agentBoard(userId) });
+  }
+
+  if (input.action === 'agents.remove') {
+    await sql`delete from job_ledger.agents where id = ${String(input.id ?? '')}::uuid and user_id = ${userId}`;
+    return json({ agents: await agentBoard(userId) });
+  }
+
+  return null;
+}
+
 const SHEET_ID = /^[A-Za-z0-9_-]{20,100}$/;
 type Kind = 'jobs' | 'phd';
 const kindOf = (v: unknown): Kind => (v === 'phd' ? 'phd' : 'jobs');
@@ -269,6 +500,7 @@ Deno.serve(async (req) => {
 
     if (input.action === 'signup') return await signUp(input);
     if (input.action === 'login') return await logIn(input);
+    if (typeof input.action === 'string' && input.action.startsWith('agent.')) return await agentRequest(req, input);
 
     const user = await sessionUser(req);
     if (!user) return fail('Please log in again.', 401);
@@ -280,6 +512,9 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
     if (input.action === 'password') return await changePassword(user, input);
+    if (typeof input.action === 'string' && /^(chat|agents)\./.test(input.action)) {
+      return (await chatRequest(user, input)) ?? fail('Unknown action.');
+    }
 
     const kind = kindOf(input.tracker);
 

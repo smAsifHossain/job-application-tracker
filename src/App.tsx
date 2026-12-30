@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApplyDialog, Dialog, Summary, Toasts, Toolbar, TopBar, type Toast, type Tracker } from './components/Chrome';
 import { PhdApp, usePhdSheet } from './components/PhdApp';
+import { AgentsApp } from './components/AgentsApp';
+import { DemoAgentStore } from './lib/agents';
 import { PhdDemoStore } from './lib/phdStore';
 import { JobPanel, type PanelState } from './components/JobPanel';
 import { Dashboard } from './components/Dashboard';
@@ -35,8 +37,11 @@ const byList = <T,>(make: (l: ListKind) => T) =>
 
 export default function App() {
   const [config, setConfig] = useState<AppConfig>(loadConfig);
-  /** Jobs or PhD: two trackers, each with its own sheet. */
-  const [tracker, setTrackerState] = useState<Tracker>(() => (localStorage.getItem('jl.tracker') === 'phd' ? 'phd' : 'jobs'));
+  /** Jobs or PhD (two trackers, each with its own sheet), or the agents' team feed. */
+  const [tracker, setTrackerState] = useState<Tracker>(() => {
+    const t = localStorage.getItem('jl.tracker');
+    return t === 'phd' || t === 'agents' ? t : 'jobs';
+  });
   /** Bumped to reload the PhD tracker from scratch (after resetting sample data). */
   const [phdEpoch, setPhdEpoch] = useState(0);
   // Account (username + password). A saved login is used right away and checked in the background.
@@ -559,7 +564,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (confirm || accountOpen || applying || tracker === 'phd') return;
+      if (confirm || accountOpen || applying || tracker !== 'jobs') return;
       const t = e.target as HTMLElement;
       const typing = t.closest('input, textarea, select, [contenteditable="true"]');
       if (e.key === 'Escape') {
@@ -621,6 +626,7 @@ export default function App() {
       onResetDemo={() => {
         DemoStore.reset();
         PhdDemoStore.reset();
+        DemoAgentStore.reset();
         setPhdEpoch((n) => n + 1);
         setAccountOpen(false);
         void refresh();
@@ -653,8 +659,30 @@ export default function App() {
     </main>
   );
 
+  if (config.mode === 'sheets' && session === 'out') return <AuthScreen key="login" initial="login" onHome={goHome} />;
+
+  // The agents' feed needs an account, not a sheet.
+  if (tracker === 'agents') {
+    const demo = config.mode === 'demo';
+    return (
+      <>
+        <AgentsApp
+          key={`${config.mode}:${phdEpoch}`}
+          demo={demo}
+          profile={demo ? null : profile}
+          paused={accountOpen}
+          onTracker={switchTracker}
+          onHome={goHome}
+          onSettings={() => setAccountOpen(true)}
+          onSignUp={() => openAuth('signup')}
+          onAuthLost={() => setSession('out')}
+        />
+        {settings}
+      </>
+    );
+  }
+
   if (config.mode === 'sheets') {
-    if (session === 'out') return <AuthScreen key="login" initial="login" onHome={goHome} />;
     if (!sheet || changingSheet) {
       if (!changingSheet && sheetLookup !== 'none') return loadingCard('Finding your tracker…');
       return (

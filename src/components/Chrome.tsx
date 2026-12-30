@@ -9,15 +9,16 @@ import type { Profile } from '../lib/api';
 
 // ---------- Top bar ----------
 
-export type Tracker = 'jobs' | 'phd';
+export type Tracker = 'jobs' | 'phd' | 'agents';
+const TRACKER_LABEL: Record<Tracker, string> = { jobs: 'Jobs', phd: 'PhD', agents: 'Agents' };
 
-/** Jobs | PhD: two separate trackers, each with its own sheet. */
+/** Jobs | PhD | Agents: two separate trackers, each with its own sheet, and the agents' team feed. */
 export function TrackerSwitch({ value, onChange }: { value: Tracker; onChange: (t: Tracker) => void }) {
   return (
     <div className="tracker-switch" role="group" aria-label="Tracker">
-      {(['jobs', 'phd'] as const).map((t) => (
+      {(['jobs', 'phd', 'agents'] as const).map((t) => (
         <button key={t} type="button" aria-pressed={value === t} className={value === t ? 'is-on' : undefined} onClick={() => onChange(t)}>
-          {t === 'jobs' ? 'Jobs' : 'PhD'}
+          {TRACKER_LABEL[t]}
         </button>
       ))}
     </div>
@@ -39,6 +40,9 @@ export function TopBar(props: {
   demo: boolean;
   onRefresh: () => void;
   onNew: () => void;
+  /** Text on the New button and the sync button's tooltip, when they mean something else. */
+  newLabel?: string;
+  syncTitle?: string;
   onSettings: () => void;
   profile: Profile | null;
   onHome: () => void;
@@ -77,7 +81,7 @@ export function TopBar(props: {
         </button>
         <TrackerSwitch value={props.tracker} onChange={props.onTracker} />
         <div className="topbar-actions">
-          <button type="button" className="sync" onClick={props.onRefresh} disabled={props.syncing} title="Reload from the sheet">
+          <button type="button" className="sync" onClick={props.onRefresh} disabled={props.syncing} title={props.syncTitle ?? 'Reload from the sheet'}>
             <RefreshIcon className={props.syncing ? 'spin' : undefined} />
             <span className="sync-text">
               {props.syncing ? 'Syncing…' : props.lastSync ? `Synced ${relativeTime(props.lastSync)}` : 'Not synced'}
@@ -98,9 +102,9 @@ export function TopBar(props: {
               <SettingsIcon />
             </button>
           )}
-          <button type="button" className="btn btn-primary" onClick={props.onNew} title="New (N)">
+          <button type="button" className="btn btn-primary" onClick={props.onNew} title={props.newLabel ?? 'New (N)'} aria-label={props.newLabel}>
             <PlusIcon />
-            <span className="hide-narrow">New</span>
+            <span className="hide-narrow">{props.newLabel ?? 'New'}</span>
           </button>
         </div>
       </div>
@@ -274,11 +278,12 @@ export function Toolbar({ jobs, statuses, filters, onFilter, shown, searchRef }:
 
 // ---------- Dialog ----------
 
-export function Dialog({ title, children, actions, onClose }: {
+export function Dialog({ title, children, actions, onClose, wide }: {
   title: string;
   children: ReactNode;
   actions: ReactNode;
   onClose: () => void;
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -288,7 +293,7 @@ export function Dialog({ title, children, actions, onClose }: {
   return (
     <dialog
       ref={ref}
-      className="dialog"
+      className={wide ? 'dialog dialog-wide' : 'dialog'}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
