@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApplyDialog, Dialog, Summary, Toasts, Toolbar, TopBar, type Toast, type Tracker } from './components/Chrome';
 import { PhdApp, usePhdSheet } from './components/PhdApp';
-import { AgentsApp } from './components/AgentsApp';
-import { DemoAgentStore } from './lib/agents';
+import { NotesApp } from './components/NotesApp';
+import { DemoNotesStore } from './lib/notes';
 import { PhdDemoStore } from './lib/phdStore';
 import { JobPanel, type PanelState } from './components/JobPanel';
 import { Dashboard } from './components/Dashboard';
@@ -37,10 +37,10 @@ const byList = <T,>(make: (l: ListKind) => T) =>
 
 export default function App() {
   const [config, setConfig] = useState<AppConfig>(loadConfig);
-  /** Jobs or PhD (two trackers, each with its own sheet), or the agents' team feed. */
+  /** Jobs or PhD (two trackers, each with its own sheet), or notes (kept in the job sheet). */
   const [tracker, setTrackerState] = useState<Tracker>(() => {
     const t = localStorage.getItem('jl.tracker');
-    return t === 'phd' || t === 'agents' ? t : 'jobs';
+    return t === 'phd' || t === 'notes' ? t : 'jobs';
   });
   /** Bumped to reload the PhD tracker from scratch (after resetting sample data). */
   const [phdEpoch, setPhdEpoch] = useState(0);
@@ -626,7 +626,7 @@ export default function App() {
       onResetDemo={() => {
         DemoStore.reset();
         PhdDemoStore.reset();
-        DemoAgentStore.reset();
+        DemoNotesStore.reset();
         setPhdEpoch((n) => n + 1);
         setAccountOpen(false);
         void refresh();
@@ -659,30 +659,8 @@ export default function App() {
     </main>
   );
 
-  if (config.mode === 'sheets' && session === 'out') return <AuthScreen key="login" initial="login" onHome={goHome} />;
-
-  // The agents' feed needs an account, not a sheet.
-  if (tracker === 'agents') {
-    const demo = config.mode === 'demo';
-    return (
-      <>
-        <AgentsApp
-          key={`${config.mode}:${phdEpoch}`}
-          demo={demo}
-          profile={demo ? null : profile}
-          paused={accountOpen}
-          onTracker={switchTracker}
-          onHome={goHome}
-          onSettings={() => setAccountOpen(true)}
-          onSignUp={() => openAuth('signup')}
-          onAuthLost={() => setSession('out')}
-        />
-        {settings}
-      </>
-    );
-  }
-
   if (config.mode === 'sheets') {
+    if (session === 'out') return <AuthScreen key="login" initial="login" onHome={goHome} />;
     if (!sheet || changingSheet) {
       if (!changingSheet && sheetLookup !== 'none') return loadingCard('Finding your tracker…');
       return (
@@ -697,6 +675,28 @@ export default function App() {
         />
       );
     }
+  }
+
+  // Notes live in a Notes tab of the job tracker sheet.
+  if (tracker === 'notes') {
+    const demo = config.mode === 'demo';
+    return (
+      <>
+        <NotesApp
+          key={`${config.mode}:${sheet?.id ?? ''}:${phdEpoch}`}
+          demo={demo}
+          sheetId={demo ? null : sheet!.id}
+          profile={demo ? null : profile}
+          paused={accountOpen}
+          onTracker={switchTracker}
+          onHome={goHome}
+          onSettings={() => setAccountOpen(true)}
+          onSignUp={() => openAuth('signup')}
+          onAuthLost={() => setSession('out')}
+        />
+        {settings}
+      </>
+    );
   }
 
   if (tracker === 'phd') {

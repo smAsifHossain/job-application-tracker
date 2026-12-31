@@ -9,14 +9,14 @@ import type { Profile } from '../lib/api';
 
 // ---------- Top bar ----------
 
-export type Tracker = 'jobs' | 'phd' | 'agents';
-const TRACKER_LABEL: Record<Tracker, string> = { jobs: 'Jobs', phd: 'PhD', agents: 'Agents' };
+export type Tracker = 'jobs' | 'phd' | 'notes';
+const TRACKER_LABEL: Record<Tracker, string> = { jobs: 'Jobs', phd: 'PhD', notes: 'Notes' };
 
-/** Jobs | PhD | Agents: two separate trackers, each with its own sheet, and the agents' team feed. */
+/** Jobs | PhD | Notes: two separate trackers, each with its own sheet, and your notes (kept in the job sheet). */
 export function TrackerSwitch({ value, onChange }: { value: Tracker; onChange: (t: Tracker) => void }) {
   return (
     <div className="tracker-switch" role="group" aria-label="Tracker">
-      {(['jobs', 'phd', 'agents'] as const).map((t) => (
+      {(['jobs', 'phd', 'notes'] as const).map((t) => (
         <button key={t} type="button" aria-pressed={value === t} className={value === t ? 'is-on' : undefined} onClick={() => onChange(t)}>
           {TRACKER_LABEL[t]}
         </button>
